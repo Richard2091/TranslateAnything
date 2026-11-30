@@ -16,7 +16,6 @@
 use super::{State, notify, procs, status_of};
 use crate::config;
 use serde::Serialize;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -117,9 +116,11 @@ async fn quit(exe: &Path, allow_force: bool) -> Result<(), String> {
     if wait_gone(WAIT_GONE).await { Ok(()) } else { Err(t!("err.immersive.quit_failed")) }
 }
 
-#[cfg(test)]
+// 测试进程用的是 Windows 的 cmd
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use std::os::windows::process::CommandExt;
 
     #[test]
     fn 自动重启超时后保留进程() {
@@ -160,24 +161,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 
 /// 启动程序；`webview2_port` 有值时通过环境变量让它的 WebView2 浏览器进程开调试端口
 fn spawn(exe: &Path, args: &str, webview2_port: Option<u16>) -> Result<(), String> {
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    const WEBVIEW2_ARGS: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-    let mut cmd = std::process::Command::new(exe);
-    if let Some(port) = webview2_port {
-        // 保留用户自己设过的附加参数
-        let old = std::env::var(WEBVIEW2_ARGS).unwrap_or_default();
-        cmd.env(WEBVIEW2_ARGS, format!("{old} --remote-debugging-port={port}").trim());
-    }
-    cmd.raw_arg(args)
-        .current_dir(exe.parent().unwrap_or(Path::new(".")))
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| t!("err.immersive.launch", e = e))
+    crate::platform::launch::spawn(exe, args, webview2_port).map_err(|e| t!("err.immersive.launch", e = e))
 }
 
 fn save_args(port: u16, args: &str) -> Result<(), String> {
@@ -236,7 +220,7 @@ pub async fn detect_apps() -> Vec<DetectedApp> {
 
 /// 显示名：先取程序版本信息里的名称（如"Claude"），没有再用文件名
 pub fn display_name(exe: &Path) -> String {
-    crate::appinfo::friendly_name(exe).unwrap_or_else(|| file_name(exe))
+    crate::platform::appinfo::friendly_name(exe).unwrap_or_else(|| file_name(exe))
 }
 
 /// 文件名；像 app.exe 这种通用名字时带上目录名

@@ -131,21 +131,7 @@ pub fn system_locale() -> String {
             return v.trim().to_string();
         }
     }
-    os_locale().unwrap_or_else(|| "en-US".into())
-}
-
-#[cfg(windows)]
-fn os_locale() -> Option<String> {
-    use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
-    let mut buf = [0u16; 85];
-    // SAFETY: 缓冲区长度足够放下 LOCALE_NAME_MAX_LENGTH（85）个字符
-    let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, Some(&mut buf), 0) };
-    (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
-}
-
-#[cfg(not(windows))]
-fn os_locale() -> Option<String> {
-    std::env::var("LC_ALL").or_else(|_| std::env::var("LANG")).ok().map(|v| v.split('.').next().unwrap_or("").replace('_', "-"))
+    crate::platform::os_locale().unwrap_or_else(|| "en-US".into())
 }
 
 /// 首次启动时默认的目标语言：按系统语言换算成翻译引擎认的语言标签

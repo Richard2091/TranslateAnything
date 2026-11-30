@@ -2,12 +2,11 @@
 mod i18n;
 #[macro_use]
 mod timing;
-mod appinfo;
 mod autostart;
 mod capture;
-mod dialog;
 mod commands;
 mod config;
+mod dialog;
 mod filter;
 mod immersive;
 mod input;
@@ -15,16 +14,16 @@ mod layout;
 mod live;
 mod motion;
 mod ocr;
+mod platform;
 mod settings;
-mod single_instance;
 mod site_icon;
 mod store;
 mod translate;
 mod tray;
 mod update;
-mod wgc;
 mod window_state;
 
+use platform::single_instance;
 use std::sync::OnceLock;
 use tauri::RunEvent;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -55,6 +54,7 @@ pub fn run() {
         .manage(commands::AppState::default())
         .manage(live::LiveState::default())
         .manage(immersive::ImmersiveState::default())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {

@@ -20,13 +20,13 @@ impl Drop for InstanceGuard {
 }
 
 /// 获取当前会话的启动锁，已有实例持有时立即返回 `None`。
-pub(crate) fn acquire() -> Result<Option<InstanceGuard>> {
-    acquire_named(LOCK_NAME, 0)
+pub(crate) fn acquire() -> std::result::Result<Option<InstanceGuard>, String> {
+    acquire_named(LOCK_NAME, 0).map_err(|e| e.to_string())
 }
 
 /// 同上，但最多等 `timeout_ms` 毫秒让旧实例退出（便携版更新后重启时用）。
-pub(crate) fn acquire_wait(timeout_ms: u32) -> Result<Option<InstanceGuard>> {
-    acquire_named(LOCK_NAME, timeout_ms)
+pub(crate) fn acquire_wait(timeout_ms: u32) -> std::result::Result<Option<InstanceGuard>, String> {
+    acquire_named(LOCK_NAME, timeout_ms).map_err(|e| e.to_string())
 }
 
 /// 创建或打开命名互斥量，并尝试在当前线程取得所有权。

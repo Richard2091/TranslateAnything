@@ -192,7 +192,7 @@ pub async fn app_name(exe: String) -> Result<String, String> {
 /// 程序图标：宽、高各 4 字节（小端）+ RGBA 像素；取不到时为空
 #[tauri::command]
 pub async fn app_icon(exe: String) -> tauri::ipc::Response {
-    let px = tauri::async_runtime::spawn_blocking(move || crate::appinfo::icon_rgba(std::path::Path::new(exe.trim()), 64))
+    let px = tauri::async_runtime::spawn_blocking(move || crate::platform::appinfo::icon_rgba(std::path::Path::new(exe.trim()), 64))
         .await
         .ok()
         .flatten();
@@ -388,13 +388,10 @@ pub fn engine_cooldowns() -> Vec<String> {
 /// 选择要接管的程序：弹出文件选择框，返回所选 .exe 的路径；用户取消时返回 None
 #[tauri::command]
 pub async fn pick_exe(app: AppHandle, current: String) -> Result<Option<String>, String> {
-    let owner = app
-        .get_webview_window(SETTINGS_LABEL)
-        .and_then(|w| w.hwnd().ok())
-        .map_or(0, |h| h.0 as isize);
     let initial = std::path::Path::new(current.trim()).parent().map(std::path::Path::to_path_buf);
     let title = t!("dialog.pick_exe");
-    tauri::async_runtime::spawn_blocking(move || crate::dialog::pick_exe(owner, &title, initial.as_deref()))
+    let dlg_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::dialog::pick_exe(&dlg_app, SETTINGS_LABEL, &title, initial.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -436,14 +433,11 @@ pub fn frames_count(app: AppHandle) -> usize {
 /// 选择译文库的新位置：弹出文件夹选择框，选好后把译文库搬过去。返回新路径；用户取消时返回 None
 #[tauri::command]
 pub async fn store_pick_and_relocate(app: AppHandle) -> Result<Option<String>, String> {
-    let owner = app
-        .get_webview_window(SETTINGS_LABEL)
-        .and_then(|w| w.hwnd().ok())
-        .map_or(0, |h| h.0 as isize);
     let initial = store::db_dir();
     let title = t!("dialog.pick_store_folder");
+    let dlg_app = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        crate::dialog::pick_folder(owner, &title, initial.as_deref())
+        crate::dialog::pick_folder(&dlg_app, SETTINGS_LABEL, &title, initial.as_deref())
     })
     .await
     .map_err(|e| e.to_string())??;

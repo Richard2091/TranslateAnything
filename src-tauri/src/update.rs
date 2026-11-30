@@ -461,27 +461,11 @@ fn old_exe_path(exe: &std::path::Path) -> std::path::PathBuf {
 
 /// 便携版：解压新版 zip，把正在运行的程序改名让位，新程序放到原位置。返回程序路径
 fn replace_portable(zip: &std::path::Path) -> Result<std::path::PathBuf, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let save_err = |e: &dyn std::fmt::Display| t!("err.update.save", e = e);
     let dir = zip.with_extension("");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| save_err(&e))?;
-    // 用系统自带的 tar（Windows 10 1803 起自带，支持 zip）解压，不为此引入压缩库
-    let tar = std::env::var_os("SystemRoot")
-        .map(|r| std::path::PathBuf::from(r).join("System32").join("tar.exe"))
-        .unwrap_or_else(|| "tar.exe".into());
-    let out = std::process::Command::new(tar)
-        .arg("-xf")
-        .arg(zip)
-        .arg("-C")
-        .arg(&dir)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| save_err(&e))?;
-    if !out.status.success() {
-        return Err(save_err(&String::from_utf8_lossy(&out.stderr).trim()));
-    }
+    crate::platform::update::extract_zip(zip, &dir).map_err(|e| save_err(&e))?;
     let new_exe = find_exe(&dir, 2).ok_or_else(|| t!("err.update.bad_response"))?;
     let exe = std::env::current_exe().map_err(|e| save_err(&e))?;
     let old = old_exe_path(&exe);
@@ -685,18 +669,7 @@ fn run_installer(path: &std::path::Path) -> Result<(), String> {
 
 /// 以管理员身份启动安装程序（带同样的参数）
 fn run_elevated(path: &std::path::Path) -> Result<(), String> {
-    use windows::core::{w, HSTRING};
-    use windows::Win32::UI::Shell::ShellExecuteW;
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let file = HSTRING::from(path.as_os_str());
-    let params = HSTRING::from(INSTALLER_ARGS.join(" "));
-    // 返回值大于 32 表示成功
-    let r = unsafe { ShellExecuteW(None, w!("runas"), &file, &params, None, SW_SHOWNORMAL) };
-    if r.0 as isize > 32 {
-        Ok(())
-    } else {
-        Err(t!("err.update.run", e = std::io::Error::last_os_error()))
-    }
+    crate::platform::update::run_elevated(path, &INSTALLER_ARGS).map_err(|e| t!("err.update.run", e = e))
 }
 
 #[cfg(test)]

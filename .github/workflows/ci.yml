@@ -1,0 +1,75 @@
+# 多平台编译检查：在 macOS 和 Linux 上编译并跑单元测试。
+#
+# 目的是守住"平台隔离"：系统 API 只许出现在 src-tauri/src/platform/ 里，
+# 哪里又写进了不带 cfg 的 Windows 代码，这里会编译失败。
+# Windows 的打包见 release.yml；各平台的适配计划见 docs/02-技术方案.md「多平台打包与发布」一节。
+
+name: 检查
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: 编译与测试 ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS
+            runner: macos-latest
+          - label: Linux
+            runner: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v7
+
+      # Tauri（WebKitGTK、托盘）要用的开发包
+      - name: 安装系统依赖（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: 安装 Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust 编译缓存
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      # Tauri 编译时要把前端产物嵌进程序，所以先构建前端（顺带检查 TypeScript）
+      - name: 构建前端
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: 编译并跑单元测试
+        working-directory: src-tauri
+        run: cargo test

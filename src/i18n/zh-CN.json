@@ -265,6 +265,7 @@
   "err.ocr.failed": "OCR 失败：{e}",
   "err.ocr.list": "读取 OCR 语言失败：{e}",
   "err.ocr.no_lang_pack": "系统未安装 {lang} 的 OCR 语言包",
+  "err.platform.unsupported": "当前系统暂不支持此功能",
   "err.select.expired": "框选会话已失效",
   "err.store.empty_pair": "原文和译文都不能为空",
   "err.store.exists": "目标文件夹里已经有一个译文库：{path}",

@@ -16,6 +16,7 @@
 - **Windows 自启动**：设置 → 常规可开启登录后托盘启动（默认关，便携模式不可用）。沉浸模式的按应用自动重启先请求正常退出，超时交给用户手动处理。
 - **2026-11-19**：悬浮窗固定区域不漂移（逐块判断钉住，见技术方案"固定区域不漂移"）；设置 → 常规新增"版本与更新"（`update.rs`，读 GitHub Releases）；大模型引擎改为批量请求，修 DeepSeek 等接口逐条请求过慢、思考内容、鉴权提示。
 - **2026-11-28**：统一翻译过滤 `filter.rs`（用户规则 → 代码/结构化文本 → 语种识别，带原因诊断）；引擎并发限流、在途去重、429 退避 `translate/limiter.rs`；大模型带轻量上下文 + 结构化输出；译文库短词按应用隔离、长句全局复用，悬浮窗识别所属程序；设置页新增过滤规则页、译文库按软件筛选/清空。
+- **2026-11-30 平台隔离**：系统 API 全部收进 `src-tauri/src/platform/`（`windows/` 为实现，`macos/`、`linux/` 目前指向占位 `stub.rs`），`windows` crate 只在 Windows 编译；上层模块不直接调系统 API、不写平台判断。适配某平台的一项能力 = 在该平台目录加同名子模块并从其 `mod.rs` 的占位清单里去掉。`dialog.rs` 已换 `tauri-plugin-dialog` / `tauri-plugin-opener`。`.github/workflows/ci.yml` 在 macOS / Ubuntu 上跑 `cargo test` 守住隔离。`xcap` 只在 Windows 编译（它在 Ubuntu 22.04 上编不过），其他平台查显示器用 Tauri 接口。Windows 与 Linux（WSL）已验证编译和单元测试，macOS 尚未编译过。
 - **发布**（2026-11-18）：`.github/workflows/release.yml`，推 `v*` 标签自动打 Windows x64 / ARM64 并建草稿 Release，另附便携版 zip（程序旁有 `portable` 文件即便携模式，数据放 `<程序目录>\data`，见 `config::portable_dir`）。macOS / Linux 未适配，方案见技术方案“多平台打包与发布”。项目内署名统一用 `Richard` / `Richard2091`，不写真实姓名。
 - 自测设置窗口：`cargo build --features tauri/custom-protocol`（嵌入 dist，不依赖 1420 端口的开发服务器），以 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<端口>` 和 `--settings` 参数启动，就能通过 CDP 截图和调用命令；`--frame=x,y,w,h`（物理像素）直接在该处打开翻译框。自测实例建议在 exe 旁放 `portable` 文件，免得写进自己的译文库。
 
@@ -30,7 +31,7 @@
 7. **语言包模式（"汉化"）作为第三种模式**（2026-11-18 用户确认写入方案，规划中）：直接翻译目标软件自带的语言文件（替换 / 补全 / 新增），要改资源文件，所以按应用由用户主动开启、可一键还原，不取代沉浸模式；开了完整性校验或带签名的不改（reclaude 客户端即属此类）。详见技术方案"语言包模式"一节。
 8. **离线翻译作为可选引擎**（2026-11-18 用户确认，规划中）：Windows 用 Bergamot（Firefox 本地翻译同款）+ Mozilla 公开模型，macOS 用系统 Translation 框架；Google / 微软的离线包不对外开放，不用。先做原型实测速度、质量、体积再接入。详见技术方案"离线翻译"一节。
 9. **浏览器扩展暂时搁置**（2026-11-28 用户决定：同类产品已经很多；2026-11-18 定的"全面超越沉浸式翻译"规划保留在技术方案里备查）。日常浏览器仍不走 CDP。沉浸模式后续通道已逐个框架实测（`docs/04-客户端框架实测.md`），**顺序按实测定稿（2026-11-28 用户拍板）**：UIA 贴译文 → .NET 启动钩子（WinForms / WPF）→ Win32 外部改写 → Qt hook → XAML 诊断接口（UWP / WinUI 3）；WPS 这类自绘、改名版 Qt 的软件走语言包。
-10. **多平台测试环境**（2026-11-28）：本机有黑苹果系统和引导，作 macOS 测试机；WSL 的 Ubuntu 22.04 已装好 Linux 编译依赖。先做"平台隔离"（技术方案"多平台打包与发布 → 做法"第 1 步）再适配 macOS。
+10. **多平台测试环境**（2026-11-28）：本机有黑苹果系统和引导，作 macOS 测试机；WSL 的 Ubuntu 22.04 已装好 Linux 编译依赖。"平台隔离"（技术方案"多平台打包与发布 → 做法"第 1 步）已于 2026-11-30 完成，接下来按第 2 步起适配 macOS。
 
 ## 文档索引
 

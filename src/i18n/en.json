@@ -265,6 +265,7 @@
   "err.ocr.failed": "OCR failed: {e}",
   "err.ocr.list": "Failed to read OCR languages: {e}",
   "err.ocr.no_lang_pack": "The OCR language pack for {lang} is not installed",
+  "err.platform.unsupported": "Not supported on this system yet",
   "err.select.expired": "The selection session has expired",
   "err.store.empty_pair": "Source and translation cannot be empty",
   "err.store.exists": "The target folder already contains a translation library: {path}",
