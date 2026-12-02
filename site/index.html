@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>随译 Translate Anything — 屏幕上的文字，随处可译</title>
+    <meta name="description" content="随译把屏幕上的外文直接变成你的语言：软件界面原地改写，图片、视频等任意画面用浮窗盖上译文。免费开源，支持 Windows 10 / 11。" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f5f7fb" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+    <script>
+      // 尽早定下界面语言和明暗主题，免得页面先闪一下再变。
+      // 语言：地址里的 ?lang → 上次的选择 → 浏览器语言（中文以外一律英文）。页面里写的是中文，英文要等文案载入后替换，先把正文藏起来。
+      // 主题：上次的选择 → 系统设置。
+      (function () {
+        var root = document.documentElement;
+        var get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+        var want = new URLSearchParams(location.search).get("lang") || get("lang") || navigator.language || "en";
+        var zh = /^zh\b/i.test(want);
+        root.lang = zh ? "zh-CN" : "en";
+        if (!zh) root.classList.add("i18n-pending");
+        var theme = get("theme");
+        if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        root.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#05070c" : "#f5f7fb";
+        // 开场动效：pre = 先停在动效的起始画面，等 main.js 把文案准备好再加 go 开始播；
+        // 脚本万一没跑起来，3 秒后自己开始，不让页面停在半截。不想看动效的人直接看最终画面
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          root.classList.add("pre");
+          setTimeout(function () { root.classList.add("go"); }, 3000);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <!-- 背景：极光色块 + 网格，只在页面顶部一段 -->
+    <div class="bg" aria-hidden="true"><i class="aurora a1"></i><i class="aurora a2"></i><i class="aurora a3"></i><i class="bg-grid"></i></div>
+
+    <header class="top">
+      <div class="nav-pill">
+        <a class="brand" href="#">
+          <img src="icon.svg" width="30" height="30" alt="" />
+          <span class="brand-text"><b data-i18n="brand.name">随译</b><small data-i18n="brand.sub">Translate Anything</small></span>
+        </a>
+        <nav>
+          <a class="nav-link" href="#features" data-i18n="nav.features">功能</a>
+          <a class="nav-link" href="#download" data-i18n="nav.download">下载</a>
+          <a class="nav-link" href="https://github.com/Richard2091/TranslateAnything" rel="noopener">GitHub</a>
+          <button id="theme" type="button" class="icon-btn" aria-label="切换到深色" title="切换到深色">
+            <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>
+            <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" /></svg>
+          </button>
+          <button id="lang" type="button" class="lang" data-i18n="nav.lang">English</button>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero wrap">
+        <a class="badge intro" href="#download"><i></i><span data-i18n="hero.badge">免费开源 · Windows 10 / 11</span></a>
+        <!-- 标题本身演示一次"原地翻译"：外文先出现，一道光扫过，变成译文 -->
+        <h1 class="tx">
+          <span class="tx-src" aria-hidden="true" data-i18n="hero.source">Translate anything on screen.</span>
+          <span class="tx-dst" data-i18n="hero.title">屏幕上的文字，随处可译。</span>
+          <i class="tx-beam" aria-hidden="true"></i>
+        </h1>
+        <p class="lead intro" data-i18n="hero.lead">软件界面原地变成你的语言，图片、视频等任意画面用浮窗盖上译文。不用复制粘贴，不用切换窗口。</p>
+        <div class="cta intro">
+          <a id="hero-dl" class="btn primary big" href="https://github.com/Richard2091/TranslateAnything/releases/latest" rel="noopener">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14" /></svg>
+            <span data-i18n="hero.cta">免费下载</span>
+          </a>
+          <a class="btn ghost big" href="#try" data-i18n="hero.try">先试一试</a>
+        </div>
+        <p class="meta intro" id="hero-meta"></p>
+        <p id="not-windows" class="note" hidden data-i18n="hero.notWindows">随译目前只支持 Windows 10 / 11。</p>
+      </section>
+
+      <!-- 图 01：模拟桌面，在网页里直接体验两种模式（逻辑见 desk.js，画面里的外文和译文在 i18n/<语言>.json 的 desk） -->
+      <section id="try" class="wrap try intro">
+        <i class="try-glow" aria-hidden="true"></i>
+        <div class="desk-ctrl">
+          <button id="desk-select" type="button" class="dbtn primary">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 10h8M8 14h5" /></svg>
+            <span data-i18n="desk.select">框选翻译</span>
+            <span class="keys"><kbd>Alt</kbd><kbd>T</kbd></span>
+          </button>
+          <button id="desk-immersive" type="button" class="dbtn switch" role="switch" aria-checked="false">
+            <i class="sw" aria-hidden="true"></i>
+            <span data-i18n="desk.immersive">沉浸模式</span>
+            <span class="keys"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>T</kbd></span>
+          </button>
+          <p id="desk-status" class="desk-status" role="status" aria-live="polite"></p>
+          <button id="desk-reset" type="button" class="dbtn ghost" data-i18n="desk.reset">重置</button>
+        </div>
+
+        <div class="desk-shell">
+          <div id="desk-wrap" class="desk-wrap">
+            <div id="desk" class="desk" data-layout="wide">
+              <!-- 窗口一：一个外文软件（沉浸模式能直接把它的界面换成译文） -->
+              <section class="win w-notes">
+                <header class="wbar">
+                  <i class="wico ico-notes"></i><span class="wtitle" data-k="app.name"></span>
+                  <span id="desk-taken" class="taken" hidden data-i18n="desk.taken">随译 · 已接管</span>
+                  <span class="wctl" aria-hidden="true"><i></i><i></i><i></i></span>
+                </header>
+                <div class="notes">
+                  <aside class="n-side">
+                    <div class="n-item"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></svg><span data-k="app.search"></span></div>
+                    <div class="n-item"><svg viewBox="0 0 24 24"><path d="M4 13h5l1.5 2.5h3L15 13h5M5 5h14l1 8v6H4v-6z" /></svg><span data-k="app.inbox"></span><em class="n-count" data-skip="number">12</em></div>
+                    <div class="n-item on"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></svg><span data-k="app.today"></span></div>
+                    <div class="n-item"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /></svg><span data-k="app.projects"></span></div>
+                    <div class="n-gap"></div>
+                    <div class="n-item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" /></svg><span data-k="app.settings"></span></div>
+                    <div class="n-item"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg><span data-k="app.trash"></span></div>
+                  </aside>
+                  <div class="n-main">
+                    <div class="n-head">
+                      <div>
+                        <h4 class="n-h1" data-k="app.h1"></h4>
+                        <p class="n-meta" data-k="app.meta"></p>
+                      </div>
+                      <div class="n-actions">
+                        <span class="n-btn"><span data-k="app.share"></span></span>
+                        <span class="n-btn pri"><span data-k="app.publish"></span></span>
+                      </div>
+                    </div>
+                    <ul class="n-tasks">
+                      <li class="done"><button type="button" class="n-check" aria-pressed="true" aria-label="✓"></button><span class="n-task" data-k="app.t1"></span><em class="n-due" data-k="app.today"></em></li>
+                      <li><button type="button" class="n-check" aria-pressed="false" aria-label="✓"></button><span class="n-task" data-k="app.t2"></span><em class="n-due" data-k="app.tomorrow"></em></li>
+                      <li><button type="button" class="n-check" aria-pressed="false" aria-label="✓"></button><span class="n-task" data-k="app.t3"></span><em class="n-due" data-k="app.fri"></em></li>
+                    </ul>
+                    <p class="n-note" data-k="app.note"></p>
+                    <div class="n-add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg><span data-k="app.add"></span></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 窗口二：一张图片（文字在图里，只能用悬浮窗翻译） -->
+              <section class="win w-photo">
+                <header class="wbar">
+                  <i class="wico ico-photo"></i><span class="wtitle" data-skip="file">menu.jpg</span>
+                  <span class="wctl" aria-hidden="true"><i></i><i></i><i></i></span>
+                </header>
+                <div class="photo">
+                  <div id="desk-board" class="board" data-bg="#22402f">
+                    <p class="b-title" data-k="poster.title"></p>
+                    <p class="b-row"><span data-k="poster.i1"></span><i></i><span class="b-price" data-skip="number">¥520</span></p>
+                    <p class="b-row"><span data-k="poster.i2"></span><i></i><span class="b-price" data-skip="number">¥680</span></p>
+                    <p class="b-row"><span data-k="poster.i3"></span><i></i><span class="b-price" data-skip="number">¥380</span></p>
+                    <p class="b-foot" data-k="poster.foot"></p>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 窗口三：带字幕的视频（字幕一直在变，用来演示实时刷新） -->
+              <section class="win w-video">
+                <header class="wbar">
+                  <i class="wico ico-video"></i><span class="wtitle" data-skip="file">le-voyage.mp4</span>
+                  <span class="wctl" aria-hidden="true"><i></i><i></i><i></i></span>
+                </header>
+                <div class="video">
+                  <div class="scene" aria-hidden="true"><i class="sun"></i><i class="hill h1"></i><i class="hill h2"></i><i class="train"></i><i class="hill h3"></i></div>
+                  <p class="v-sub"><span id="desk-sub" data-k="video.s1" data-bg="#1b1420"></span></p>
+                  <div class="vctl">
+                    <button id="desk-play" type="button" class="vplay" aria-label="暂停"><i></i></button>
+                    <span class="vbar"><i></i></span>
+                    <span class="vtime" data-skip="number">01:24 / 03:10</span>
+                  </div>
+                </div>
+              </section>
+
+              <div class="taskbar" aria-hidden="true">
+                <span class="tb-apps"><i class="tb-start"></i><i class="wico ico-notes"></i><i class="wico ico-photo"></i><i class="wico ico-video"></i></span>
+                <span class="tb-tray"><img src="icon.svg" width="18" height="18" alt="" /><i class="tb-wifi"></i><span data-skip="number">21:30</span></span>
+              </div>
+
+              <div id="desk-layer" class="ta-layer"></div>
+              <div id="desk-select-layer" class="ta-select" hidden>
+                <p class="ta-hint"></p>
+                <div class="ta-rect" hidden><span class="ta-size"></span></div>
+              </div>
+              <svg id="desk-ghost" class="ta-ghost" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v15.5l4.2-3.9 2.7 6.1 2.6-1.1-2.6-6h5.9z" /></svg>
+            </div>
+          </div>
+        </div>
+        <p class="caption"><b data-i18n="demo.fig">图 01</b><span data-i18n="demo.caption">可以直接上手的模拟桌面：框选菜单或字幕，或打开沉浸模式。</span></p>
+      </section>
+
+      <section class="wrap facts reveal">
+        <div><b id="fact-size">&lt; 10 MB</b><span data-i18n="fact.size">安装包</span></div>
+        <div><b>0</b><span data-i18n="fact.zero">要注册的账号和密钥</span></div>
+        <div><b>100%</b><span data-i18n="fact.local">文字识别在本机完成</span></div>
+        <div><b>MIT</b><span data-i18n="fact.mit">免费开源</span></div>
+      </section>
+
+      <section id="features" class="wrap block">
+        <h2 class="reveal" data-i18n="modes.title">两种翻译方式</h2>
+        <div class="grid two">
+          <article class="card reveal">
+            <div class="visual">
+              <figure class="shot crop">
+                <img data-shot="overlay" data-i18n-alt="shot.overlay" src="images/zh-CN/light/settings-overlay.webp" width="1500" height="1140" loading="lazy" alt="悬浮窗模式设置" />
+              </figure>
+              <span class="keys"><kbd>Alt</kbd><kbd>T</kbd></span>
+            </div>
+            <h3 data-i18n="overlay.title">悬浮窗模式：框哪里，译哪里</h3>
+            <p data-i18n="overlay.desc">按 Alt + T 框选屏幕上任意区域，译文按原来的位置盖上去。</p>
+            <ul class="ticks">
+              <li data-i18n="overlay.b1">内容滚动或变化时自动刷新</li>
+              <li data-i18n="overlay.b2">翻译框可拖动、缩放，可切换鼠标穿透</li>
+              <li data-i18n="overlay.b3">文字识别在本机完成，截图不上传</li>
+            </ul>
+          </article>
+          <article class="card reveal" style="--i: 1">
+            <div class="visual">
+              <figure class="shot crop">
+                <img data-shot="immersive" data-i18n-alt="shot.immersive" src="images/zh-CN/light/settings-immersive.webp" width="1500" height="1140" loading="lazy" alt="沉浸模式设置" />
+              </figure>
+              <span class="keys"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>T</kbd></span>
+            </div>
+            <h3 data-i18n="immersive.title">沉浸模式：软件界面原地改写</h3>
+            <p data-i18n="immersive.desc">对支持的应用，直接在应用内把界面文字换成译文，不修改软件的任何文件。</p>
+            <ul class="ticks">
+              <li data-i18n="immersive.b1">支持部分基于 Electron、WebView2、CEF 的桌面应用</li>
+              <li data-i18n="immersive.b2">按 Alt + Shift + T 在原文和译文之间切换</li>
+              <li data-i18n="immersive.b3">只接管你添加过的程序</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="wrap">
+          <h2 class="reveal" data-i18n="engines.title">翻译引擎，按需选择</h2>
+          <p class="sub reveal" data-i18n="engines.desc">开箱即用，不用注册账号，也不用填写密钥。</p>
+        </div>
+        <!-- 支持的翻译服务（名称与软件里的引擎、AI 预设一致），脚本会把每行复制一份做无缝滚动 -->
+        <div class="marquee reveal" aria-hidden="true">
+          <div class="track"><div class="group"><span>Microsoft Translator</span><span>Google Translate</span><span>Bing</span><span>DeepL</span><span>DeepLX</span><span>Google Cloud Translation</span><span>OpenAI</span><span>Anthropic Claude</span><span>Google Gemini</span><span>DeepSeek</span></div></div>
+          <div class="track rev"><div class="group"><span>Mistral</span><span>xAI Grok</span><span>OpenRouter</span><span>Ollama</span><span>LM Studio</span><span>Moonshot AI</span><span>Zhipu AI</span><span>SiliconFlow</span><span>Volcengine Ark</span><span>Alibaba Cloud Model Studio</span></div></div>
+        </div>
+        <div class="wrap grid two">
+          <article class="card reveal">
+            <div class="visual">
+              <figure class="shot crop">
+                <img data-shot="mt" data-i18n-alt="shot.mt" src="images/zh-CN/light/settings-mt.webp" width="1500" height="1140" loading="lazy" alt="机器翻译设置" />
+              </figure>
+            </div>
+            <h3 data-i18n="engines.mt.title">机器翻译</h3>
+            <p data-i18n="engines.mt.desc">默认使用免费的微软翻译，出错自动换下一个；也支持 DeepL、Google 等官方接口。</p>
+          </article>
+          <article class="card reveal" style="--i: 1">
+            <div class="visual">
+              <figure class="shot crop">
+                <img data-shot="ai" data-i18n-alt="shot.ai" src="images/zh-CN/light/settings-ai.webp" width="1500" height="1140" loading="lazy" alt="AI 翻译设置" />
+              </figure>
+            </div>
+            <h3 data-i18n="engines.ai.title">AI 翻译</h3>
+            <p data-i18n="engines.ai.desc">接入 OpenAI 兼容、Anthropic、Gemini 等服务，译文更自然。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="wrap block">
+        <h2 class="reveal" data-i18n="more.title">越用越快，越用越准</h2>
+        <div class="grid three">
+          <article class="card reveal">
+            <div class="visual">
+              <figure class="shot crop">
+                <img data-shot="library" data-i18n-alt="shot.library" src="images/zh-CN/light/settings-library.webp" width="1500" height="1140" loading="lazy" alt="译文库" />
+              </figure>
+            </div>
+            <h3 data-i18n="library.title">译文库</h3>
+            <p data-i18n="library.desc">翻译过的文字存在本地，再遇到直接使用，不再联网。</p>
+          </article>
+          <article class="card reveal" style="--i: 1">
+            <div class="visual">
+              <figure class="shot crop">
+                <img data-shot="glossary" data-i18n-alt="shot.glossary" src="images/zh-CN/light/settings-glossary.webp" width="1500" height="1140" loading="lazy" alt="术语表" />
+              </figure>
+            </div>
+            <h3 data-i18n="glossary.title">术语表</h3>
+            <p data-i18n="glossary.desc">固定某些词的译法，或保留原文，可按软件设置。</p>
+          </article>
+          <article class="card reveal" style="--i: 2">
+            <div class="visual">
+              <figure class="shot crop">
+                <img data-shot="filter" data-i18n-alt="shot.filter" src="images/zh-CN/light/settings-filter.webp" width="1500" height="1140" loading="lazy" alt="过滤规则" />
+              </figure>
+            </div>
+            <h3 data-i18n="filter.title">过滤规则</h3>
+            <p data-i18n="filter.desc">代码、版本号等不该翻的内容自动跳过，判断错了可以一键纠正。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="wrap block">
+        <div class="card privacy reveal">
+          <svg class="shield" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 6 10 14v16c0 13.5 9 24 22 28 13-4 22-14.5 22-28V14L32 6Z" /><path d="m22 32 7 7 13-14" /></svg>
+          <div>
+            <h2 data-i18n="privacy.title">隐私</h2>
+            <ul class="ticks">
+              <li data-i18n="privacy.b1">文字识别在本机完成，截图不会上传。</li>
+              <li data-i18n="privacy.b2">识别出的文字只发给你选择的翻译服务，随译不收集任何数据。</li>
+              <li data-i18n="privacy.b3">设置和译文库都保存在本机。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="download" class="wrap block">
+        <div class="get reveal">
+          <i class="get-glow" aria-hidden="true"></i>
+          <h2 data-i18n="download.title">下载</h2>
+          <p class="sub" data-i18n="download.desc">自动选择最快的线路，下载后校验文件完整性。</p>
+          <div id="packages" class="packages"></div>
+          <p id="packages-none" class="note" hidden data-i18n="download.unavailable">暂时取不到版本信息，请到 GitHub 下载。</p>
+          <p class="fine"><span data-i18n="download.req">系统要求：Windows 10 / 11。</span> <span data-i18n="download.smartscreen">安装包暂未做代码签名，首次运行时 Windows 可能提示“已保护你的电脑”，点“更多信息 → 仍要运行”即可。</span></p>
+          <p class="fine"><a href="https://github.com/Richard2091/TranslateAnything/releases" rel="noopener" data-i18n="download.github">在 GitHub 查看所有版本</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap foot">
+      <span>© 2026 Richard2091 · <span data-i18n="footer.license">基于 MIT 许可证开源</span></span>
+      <a href="https://github.com/Richard2091/TranslateAnything" rel="noopener" data-i18n="footer.source">源代码</a>
+    </footer>
+
+    <!-- 下载进度：测速、下载、校验都显示在这里 -->
+    <aside id="dl" class="dl" hidden>
+      <div class="dl-head">
+        <strong id="dl-name"></strong>
+        <button id="dl-close" type="button" data-i18n-label="dl.close" aria-label="关闭">×</button>
+      </div>
+      <div class="dl-bar"><i id="dl-fill"></i></div>
+      <p id="dl-text" role="status" aria-live="polite"></p>
+      <a id="dl-alt" rel="noopener" data-i18n="dl.alt">改从 GitHub 下载</a>
+    </aside>
+
+    <script src="fx.js" defer></script>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

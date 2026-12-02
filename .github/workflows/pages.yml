@@ -1,0 +1,82 @@
+# 发布官网到 GitHub Pages（https://richard2091.github.io/TranslateAnything/）
+#
+# 官网页面和截图在 site/，发布时由 scripts/build-site.mjs 组装：页面 + 截图 + Logo + 最新版本信息。
+# 触发：main 上改了官网相关文件、正式发布了新版本、或在 Actions 页面手动运行。
+#
+# 首次使用前要在仓库 Settings → Pages 把 Source 选成 "GitHub Actions"。
+
+name: 官网
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "scripts/build-site.mjs"
+      - "design/logo/icon.svg"
+      # 下载通道（镜像列表）取自软件内的更新通道
+      - "src-tauri/src/update.rs"
+      - ".github/workflows/pages.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # 发布新版本时，这次运行所在的是标签；github-pages 环境默认只允许从默认分支部署，
+  # 所以不在这里直接部署，而是到默认分支上重新触发一次本工作流。
+  redispatch:
+    name: 新版本发布后重新生成
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: 在默认分支上触发
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.event.repository.default_branch }}"
+
+  build:
+    name: 生成
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v7
+
+      - name: 安装 Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 组装官网
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/build-site.mjs _site
+
+      - name: 上传
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    name: 发布
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 发布到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

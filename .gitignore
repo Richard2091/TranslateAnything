@@ -23,3 +23,6 @@ Thumbs.db
 
 # Claude Code 本地设置
 .claude/settings.local.json
+
+# 官网的本地构建输出（scripts/build-site.mjs）
+_site/
