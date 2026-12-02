@@ -4,9 +4,9 @@
 
 <h1 align="center">Translate Anything</h1>
 
-<p align="center"><b>Translate any text on your screen, right where it is.</b></p>
+<p align="center"><b>Translate anything on screen, right where it is.</b></p>
 
-<p align="center"><a href="README.md">简体中文</a> · <b>English</b></p>
+<p align="center"><a href="https://richard2091.github.io/TranslateAnything/">Website</a> · <a href="README.md">简体中文</a> · <b>English</b></p>
 
 <p align="center">
   <a href="https://github.com/Richard2091/TranslateAnything/releases/latest"><img src="https://img.shields.io/github/v/release/Richard2091/TranslateAnything?label=download&color=3d7bff" alt="Download"></a>
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/settings-dashboard.png" width="820" alt="Translate Anything settings: overview">
+  <img src="docs/images/en/settings-dashboard.png" width="820" alt="Translate Anything settings: overview">
 </p>
 
 Translate Anything turns foreign-language text on your screen into your own language: app interfaces are rewritten in place, and anything else — images, videos, scans — gets a translation overlay on top. No copy-pasting, no switching windows.
@@ -44,8 +44,8 @@ For supported apps, Translate Anything replaces interface text with translations
 
 <table>
   <tr>
-    <td><img src="docs/images/settings-overlay.png" alt="Overlay mode settings"></td>
-    <td><img src="docs/images/settings-immersive.png" alt="Immersive mode settings"></td>
+    <td><img src="docs/images/en/settings-overlay.png" alt="Overlay mode settings"></td>
+    <td><img src="docs/images/en/settings-immersive.png" alt="Immersive mode settings"></td>
   </tr>
   <tr>
     <td align="center">Overlay mode</td>
@@ -73,7 +73,7 @@ Works out of the box — **no account or API key needed**. The free Microsoft Tr
 On the **Engines** page you can switch between **translation engines / LLM** with one click, enable or disable engines with a switch and drag them into order — they are called from top to bottom, moving on to the next if one fails. Each engine is tested before it can be enabled, and you can test the speed of any engine at any time.
 
 <p align="center">
-  <img src="docs/images/settings-engines.png" width="820" alt="Engine settings">
+  <img src="docs/images/en/settings-mt.png" width="820" alt="Engine settings">
 </p>
 
 ## Gets faster the more you use it
@@ -140,7 +140,7 @@ Project documentation is written in Chinese:
 
 Interface text lives in `src/i18n/<language>.json` (shared by the Rust backend and the front end). To add a language, add a JSON file and one line to `LOCALES` in `src-tauri/src/i18n.rs`; missing keys fall back to English.
 
-To tweak the settings UI without running the whole app: run `pnpm dev` and open `http://localhost:1420/design/settings-preview/index.html` to preview it in a browser with mock data (add `?lang=en` for the English interface).
+To tweak the settings UI without running the whole app: run `pnpm dev` and open `http://localhost:1420/design/settings-preview/index.html` to preview it in a browser with mock data (add `?lang=en` for the English interface). The same works for the translation frame: open `design/frame-preview/index.html?demo=1`.
 
 ## License
 

@@ -6,7 +6,7 @@
 
 <p align="center"><b>屏幕上的文字，随处可译。</b></p>
 
-<p align="center"><b>简体中文</b> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://richard2091.github.io/TranslateAnything/">官网</a> · <b>简体中文</b> · <a href="README.en.md">English</a></p>
 
 <p align="center">
   <a href="https://github.com/Richard2091/TranslateAnything/releases/latest"><img src="https://img.shields.io/github/v/release/Richard2091/TranslateAnything?label=%E4%B8%8B%E8%BD%BD&color=3d7bff" alt="下载"></a>
@@ -73,7 +73,7 @@
 在"翻译引擎"页面一键切换**翻译引擎 / 大模型**，引擎用开关启用 / 停用、拖动排序，按从上到下的顺序调用（前一个出错自动换下一个）；启用前会先测试，通过了才生效，每个引擎也都可以一键测速。
 
 <p align="center">
-  <img src="docs/images/settings-engines.png" width="820" alt="翻译引擎设置">
+  <img src="docs/images/settings-mt.png" width="820" alt="翻译引擎设置">
 </p>
 
 ## 越用越快
@@ -136,7 +136,7 @@ pnpm tauri dev
 | [docs/03-开发环境.md](docs/03-开发环境.md) | 工具链安装与验证 |
 | [design/logo/](design/logo/) | Logo 设计说明与生成脚本 |
 
-调整设置界面时可以不启动整个应用：`pnpm dev` 后打开 `http://localhost:1420/design/settings-preview/index.html`，用模拟数据在浏览器里预览（地址加 `?lang=en` 预览英文界面）。
+调整设置界面时可以不启动整个应用：`pnpm dev` 后打开 `http://localhost:1420/design/settings-preview/index.html`，用模拟数据在浏览器里预览（地址加 `?lang=en` 预览英文界面）。翻译框同理：打开 `design/frame-preview/index.html?demo=1`。
 
 ## 许可证
 
