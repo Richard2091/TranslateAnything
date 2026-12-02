@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { S, cfg, langs, loadStats, loadView, refresh, saveConfig } from "../state";
 import { checkUpdate, openUpdateDialog } from "../update";
-import { combo, confirmDialog, dropdown, errText, fileSize, h, icon, pageHead, section, segmented, switchEl, toast, type IconName } from "../ui";
+import { combo, confirmDialog, dropdown, errText, fileSize, h, icon, pageHead, section, switchEl, toast, type IconName } from "../ui";
 import { t, uiLocales } from "../../i18n";
 import { proxyField } from "./engineShared";
 
@@ -249,17 +249,17 @@ export function renderGeneral(root: HTMLElement) {
       row(
         t("general.theme"),
         t("general.themeDesc"),
-        segmented(
+        dropdown(
           [
-            ["", t("general.themeSystem")],
-            ["light", t("general.themeLight")],
-            ["dark", t("general.themeDark")],
+            { value: "", label: t("general.themeSystem") },
+            { value: "light", label: t("general.themeLight") },
+            { value: "dark", label: t("general.themeDark") },
           ],
           c.theme === "light" || c.theme === "dark" ? c.theme : "",
           // 切换立即可见，不再提示
           (val) => saveConfig((x) => (x.theme = val), ""),
+          { width: "100%" },
         ),
-        true,
       ),
       row(
         t("general.targetLang"),
