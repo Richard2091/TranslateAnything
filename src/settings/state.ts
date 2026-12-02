@@ -64,6 +64,8 @@ export interface Config {
   immersive: { enabled: boolean; hotkey: string; targets: ImmersiveTarget[] };
   /** 界面语言；空或缺省表示跟随系统 */
   ui_lang?: string;
+  /** 外观：light / dark；空或缺省表示跟随系统 */
+  theme?: string;
   update: { auto_check: boolean; skip_version?: string; channel?: string };
   [key: string]: unknown;
 }

@@ -1,6 +1,6 @@
 // 重新截取设置窗口各页面的截图（README 和官网共用），界面改动后跑一遍即可。
 //
-// 用法：先 `pnpm dev`（1420 端口），再 `node scripts/screenshots.mjs`。
+// 用法：先 `pnpm dev`（1420 端口），再 `node scripts/screenshots.mjs`；后面跟页面名（如 `general`）则只截这几页。
 // 用的是 design/settings-preview 的模拟数据，不会截到本机的真实配置。
 // 输出两套：
 //   README 用：浅色界面的 PNG，docs/images/settings-<页面>.png（中文）、docs/images/en/…（英文）
@@ -19,7 +19,12 @@ const BASE = process.env.PREVIEW_URL || "http://localhost:1420";
 const PORT = 9333;
 // 与设置窗口默认尺寸一致（settings.rs 的 inner_size），1.5 倍像素密度
 const VIEW = { width: 1000, height: 760, deviceScaleFactor: 1.5, mobile: false };
-const TABS = ["dashboard", "overlay", "immersive", "mt", "ai", "library", "glossary", "filter", "general"];
+const ALL_TABS = ["dashboard", "overlay", "immersive", "mt", "ai", "library", "glossary", "filter", "general"];
+// 可只截指定页面：node scripts/screenshots.mjs general filter
+const picked = process.argv.slice(2);
+const unknown = picked.filter((tab) => !ALL_TABS.includes(tab));
+if (unknown.length) throw new Error(`没有这些页面：${unknown.join(", ")}（可选 ${ALL_TABS.join(", ")}）`);
+const TABS = picked.length ? picked : ALL_TABS;
 const README_DIRS = { "zh-CN": "docs/images", en: "docs/images/en" };
 const SITE_DIR = "site/images";
 const WEBP_QUALITY = 90;

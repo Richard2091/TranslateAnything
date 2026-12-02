@@ -20,7 +20,7 @@
 
 Translate Anything turns foreign-language text on your screen into your own language: app interfaces are rewritten in place, and anything else — images, videos, scans — gets a translation overlay on top. No copy-pasting, no switching windows.
 
-The interface follows your system language (Chinese and English for now, falling back to English), and you can change it under **General → Display language**.
+The interface follows your system language (Chinese and English for now, falling back to English), and you can change it under **General → Display language**. Light and dark mode also follow the system; pick one under **General → Appearance** to keep it fixed.
 
 ## Two ways to translate
 

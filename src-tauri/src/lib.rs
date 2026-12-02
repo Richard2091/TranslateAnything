@@ -83,6 +83,10 @@ pub fn run() {
                 config::Config::default()
             });
             i18n::set_pref(&cfg.ui_lang);
+            // 在建任何窗口之前定好外观，免得窗口先按系统深浅色亮一下再变
+            if let Some(theme) = settings::theme_of(&cfg.theme) {
+                app.set_theme(Some(theme));
+            }
             let hotkey = cfg.hotkey;
             if let Err(e) = app.global_shortcut().register(hotkey.as_str()) {
                 eprintln!("注册快捷键 {hotkey} 失败（可能被其他程序占用）：{e}");

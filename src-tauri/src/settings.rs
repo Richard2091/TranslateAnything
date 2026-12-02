@@ -130,6 +130,9 @@ pub fn settings_save(app: AppHandle, mut config: Config) -> Result<(), String> {
         let _ = app.emit("frame-corner-radius", config.frame_corner_radius);
     }
     apply_ui_lang(&app, &config.ui_lang);
+    if config.theme != previous.theme {
+        app.set_theme(theme_of(&config.theme));
+    }
     immersive::reload(&app);
     if config.update.skip_version != previous.update.skip_version {
         crate::tray::refresh_now(&app);
@@ -142,6 +145,15 @@ pub fn apply_ui_lang(app: &AppHandle, pref: &str) {
     if crate::i18n::set_pref(pref) {
         crate::tray::refresh(app, &immersive::statuses(app));
         let _ = app.emit("locale-changed", crate::i18n::locale());
+    }
+}
+
+/// 外观设置对应的程序主题（`App::set_theme`），各窗口的 `prefers-color-scheme` 随之切换；`None` = 跟随系统
+pub fn theme_of(pref: &str) -> Option<tauri::Theme> {
+    match pref {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
     }
 }
 

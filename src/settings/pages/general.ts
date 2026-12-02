@@ -1,8 +1,8 @@
-// 常规：界面语言、目标语言、网络代理、译文库开关、文件位置（显示大小，译文库可搬家）、版本与更新
+// 常规：界面语言、外观、目标语言、网络代理、译文库开关、文件位置（显示大小，译文库可搬家）、版本与更新
 import { invoke } from "@tauri-apps/api/core";
 import { S, cfg, langs, loadStats, loadView, refresh, saveConfig } from "../state";
 import { checkUpdate, openUpdateDialog } from "../update";
-import { combo, confirmDialog, dropdown, errText, fileSize, h, icon, pageHead, section, switchEl, toast, type IconName } from "../ui";
+import { combo, confirmDialog, dropdown, errText, fileSize, h, icon, pageHead, section, segmented, switchEl, toast, type IconName } from "../ui";
 import { t, uiLocales } from "../../i18n";
 import { proxyField } from "./engineShared";
 
@@ -245,6 +245,21 @@ export function renderGeneral(root: HTMLElement) {
           (val) => saveConfig((x) => (x.ui_lang = val), ""),
           { width: "100%" },
         ),
+      ),
+      row(
+        t("general.theme"),
+        t("general.themeDesc"),
+        segmented(
+          [
+            ["", t("general.themeSystem")],
+            ["light", t("general.themeLight")],
+            ["dark", t("general.themeDark")],
+          ],
+          c.theme === "light" || c.theme === "dark" ? c.theme : "",
+          // 切换立即可见，不再提示
+          (val) => saveConfig((x) => (x.theme = val), ""),
+        ),
+        true,
       ),
       row(
         t("general.targetLang"),

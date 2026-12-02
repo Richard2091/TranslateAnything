@@ -19,6 +19,9 @@ pub struct Config {
     /// 界面语言，如 `zh-CN`、`en`；留空 = 跟随系统（见 `i18n`）
     #[serde(skip_serializing_if = "String::is_empty")]
     pub ui_lang: String,
+    /// 外观：`light` / `dark`；留空 = 跟随系统
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub theme: String,
     /// 翻译模式：`ocr`（第一版只支持这个）/ `vision`（预留）
     pub mode: String,
     /// OCR 语言标签，如 `en-US`；`auto` 表示自动挑选
@@ -243,6 +246,7 @@ impl Default for Config {
             hotkey: "Alt+T".into(),
             target_lang: crate::i18n::default_target_lang(),
             ui_lang: String::new(),
+            theme: String::new(),
             mode: "ocr".into(),
             ocr_lang: "auto".into(),
             frame_click_through: true,
