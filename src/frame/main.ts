@@ -1,6 +1,6 @@
 // 实时翻译框：按后端推送的版面，在原文位置盖上色块并显示译文（沉浸式效果）
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { initFrameCornerRadius } from "./appearance";
 import { css, fitText, px, type Fit } from "./fit";
@@ -60,6 +60,11 @@ type ResizeDir =
   | "NorthWest" | "NorthEast" | "SouthWest" | "SouthEast";
 
 const win = getCurrentWindow();
+/**
+ * 后端按窗口单独推送版面、位移、滚轮、悬停（emit_to 本框 label），只收发给本窗口的；
+ * 全局 listen 默认会收到发给所有翻译框的事件，多开时会渲染别的框的版面。
+ */
+const view = getCurrentWebviewWindow();
 const blocksEl = document.getElementById("blocks")!;
 const pinnedEl = document.getElementById("pinned")!;
 const statusEl = document.getElementById("status")!;
@@ -229,7 +234,7 @@ function render(layout: Layout) {
   errorEl.hidden = !layout.error;
 }
 
-const layoutListener = listen<Layout>("layout", (e) => render(e.payload));
+const layoutListener = view.listen<Layout>("layout", (e) => render(e.payload));
 
 function updateModeUi() {
   const dragMode = clickThrough === false;
@@ -323,21 +328,21 @@ function transit(sent: number) {
 }
 
 // 内容滚动：OCR 结果出来之前先整体平移现有译文
-listen<Shift>("shift", (e) => {
+view.listen<Shift>("shift", (e) => {
   if (e.payload.epoch < minEpoch || e.payload.epoch !== epoch) return;
   follower.onMeasured(e.payload.total, performance.now(), e.payload.age + transit(e.payload.sent));
   kick();
 });
 
 // 框内滚轮：先按学到的滚动量预测平移，不等截屏比对
-listen<{ epoch: number; delta: number; sent: number }>("wheel", (e) => {
+view.listen<{ epoch: number; delta: number; sent: number }>("wheel", (e) => {
   if (clickThrough !== true || modePending || e.payload.epoch < minEpoch || e.payload.epoch !== epoch || e.payload.sent < modeChangedAt) return;
   follower.onWheel(e.payload.delta, performance.now() - transit(e.payload.sent));
   kick();
 });
 
 // 由后端轮询悬停位置，穿透时页面自己收不到鼠标进入事件。
-const hoverListener = listen<string>("hover", (e) => {
+const hoverListener = view.listen<string>("hover", (e) => {
   document.body.classList.toggle("hover", e.payload !== "outside");
 });
 
