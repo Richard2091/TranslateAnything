@@ -26,7 +26,8 @@ if gh release view "$tag" "${repo[@]}" --json assets -q '.assets[].name' | grep 
   gh release download "$tag" "${repo[@]}" --pattern latest.json --dir "$work"
   jq -S . "$work/latest.json" > "$work/old.json"
   node "$dir/changelog.mjs" manifest "$ver" "$work/latest.json"
-  if ! jq -S . "$work/latest.json" | cmp -s - "$work/old.json"; then
+  jq -S . "$work/latest.json" > "$work/new.json"
+  if ! cmp -s "$work/new.json" "$work/old.json"; then
     bash "$dir/sign-manifest.sh" "$work/latest.json"
     gh release upload "$tag" "$work/latest.json" "$work/latest.json.sig" "${repo[@]}" --clobber
     echo "$tag：已更新 latest.json 里的更新说明并重新签名"
