@@ -158,8 +158,19 @@ pub struct ImmersiveConfig {
     pub enabled: bool,
     /// 在"译文 / 原文"之间切换的全局快捷键（启动时读取）
     pub hotkey: String,
-    /// 要接管的应用；应用需要带 `--remote-debugging-port=<port>` 启动
+    /// 要接管的应用；CDP 通道的应用需要带 `--remote-debugging-port=<port>` 启动
     pub targets: Vec<ImmersiveTarget>,
+}
+
+/// 沉浸模式通道：怎么接管一个应用
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Channel {
+    /// Electron / CEF / WebView2：通过调试端口原地改写页面文字
+    #[default]
+    Cdp,
+    /// 原生程序：通过系统无障碍接口（Windows 上是 UI Automation）读出文字和位置，在原位置贴译文
+    A11y,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -167,13 +178,15 @@ pub struct ImmersiveConfig {
 pub struct ImmersiveTarget {
     /// 显示名
     pub name: String,
+    /// 接管方式；旧配置没有该字段，都是 CDP
+    pub channel: Channel,
     /// 是否接管这个应用（单独开关）
     pub enabled: bool,
     /// 程序完整路径。用于身份校验（调试端口背后必须是这个程序才接管）和"以沉浸模式启动"
     pub exe: String,
     /// 启动参数（不含调试端口）。"以沉浸模式启动"时使用；应用在运行时会自动从它的命令行读取并记下
     pub args: String,
-    /// 远程调试端口（只监听本机 127.0.0.1），各应用不能重复
+    /// 远程调试端口（只监听本机 127.0.0.1），CDP 通道的各应用不能重复；贴译文通道不用，为 0
     pub port: u16,
     /// 只处理地址以这些前缀开头的页面；留空 = 该应用的所有页面
     pub url_prefixes: Vec<String>,
@@ -189,6 +202,7 @@ impl Default for ImmersiveTarget {
     fn default() -> Self {
         Self {
             name: String::new(),
+            channel: Channel::Cdp,
             enabled: true,
             exe: String::new(),
             args: String::new(),
@@ -197,6 +211,16 @@ impl Default for ImmersiveTarget {
             skip_selectors: Vec::new(),
             auto_relaunch: true,
             filter: FilterRuleSet::default(),
+        }
+    }
+}
+
+impl ImmersiveTarget {
+    /// 应用在运行器、状态、托盘和设置界面里的标识：CDP 按端口，贴译文按程序路径（前端 `targetKey` 与此一致）
+    pub fn key(&self) -> String {
+        match self.channel {
+            Channel::Cdp => format!("cdp:{}", self.port),
+            Channel::A11y => format!("a11y:{}", self.exe.trim().replace('/', "\\").to_lowercase()),
         }
     }
 }
@@ -495,15 +519,29 @@ pub fn load() -> Result<Config, String> {
 /// 检查配置是否可以保存（端口重复等）
 pub fn validate(cfg: &Config) -> Result<(), String> {
     let mut ports = std::collections::HashSet::new();
+    let mut a11y_apps = std::collections::HashSet::new();
     for t in &cfg.immersive.targets {
         if t.name.trim().is_empty() {
             return Err(t!("err.config.app_name_empty"));
         }
-        if t.port < 1024 {
-            return Err(t!("err.config.port_range", name = t.name));
-        }
-        if !ports.insert(t.port) {
-            return Err(t!("err.config.port_dup", port = t.port));
+        match t.channel {
+            Channel::Cdp => {
+                if t.port < 1024 {
+                    return Err(t!("err.config.port_range", name = t.name));
+                }
+                if !ports.insert(t.port) {
+                    return Err(t!("err.config.port_dup", port = t.port));
+                }
+            }
+            Channel::A11y => {
+                // 贴译文按程序找窗口，没有程序路径就无从下手；同一个程序只能有一条
+                if t.exe.trim().is_empty() {
+                    return Err(t!("err.config.exe_required", name = t.name));
+                }
+                if !a11y_apps.insert(t.key()) {
+                    return Err(t!("err.config.app_dup", name = t.name));
+                }
+            }
         }
     }
     if cfg.target_lang.trim().is_empty() {
@@ -579,6 +617,27 @@ mod tests {
         t.name = "另一个".into();
         cfg.immersive.targets.push(t);
         assert_eq!(validate(&cfg).unwrap_err(), t!("err.config.port_dup", port = 39222));
+    }
+
+    #[test]
+    fn 贴译文通道按程序区分() {
+        let mut cfg = Config::default();
+        let cdp = ImmersiveTarget { name: "Claude".into(), port: 39222, ..Default::default() };
+        let a11y = ImmersiveTarget { name: "记事本".into(), channel: Channel::A11y, exe: r"C:\Windows\notepad.exe".into(), ..Default::default() };
+        cfg.immersive.targets = vec![cdp.clone(), a11y.clone()];
+        assert!(validate(&cfg).is_ok(), "贴译文不用端口，端口 0 也合法");
+        assert_eq!(a11y.key(), r"a11y:c:\windows\notepad.exe");
+        assert_eq!(cdp.key(), "cdp:39222");
+        // 同一个程序（大小写、斜杠不同）不能加两次
+        let dup = ImmersiveTarget { name: "又一个".into(), exe: "c:/windows/NOTEPAD.EXE".into(), ..a11y.clone() };
+        cfg.immersive.targets.push(dup);
+        assert_eq!(validate(&cfg).unwrap_err(), t!("err.config.app_dup", name = "又一个"));
+        // 没有程序路径无从下手
+        cfg.immersive.targets = vec![ImmersiveTarget { exe: String::new(), ..a11y }];
+        assert_eq!(validate(&cfg).unwrap_err(), t!("err.config.exe_required", name = "记事本"));
+        // 旧配置没有 channel：按 CDP 读
+        let old: Config = serde_json::from_str(r#"{"immersive":{"targets":[{"name":"a","port":40000}]}}"#).unwrap();
+        assert_eq!(old.immersive.targets[0].channel, Channel::Cdp);
     }
 
     #[test]

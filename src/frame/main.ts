@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { initFrameCornerRadius } from "./appearance";
+import { css, fitText, px, type Fit } from "./fit";
 import { ScrollFollower } from "./scroll";
 import { initI18n, t } from "../i18n";
 
@@ -54,13 +55,6 @@ interface Shift {
   sent: number;
 }
 
-/** 一个块最终采用的排版参数（CSS 像素） */
-interface Fit {
-  size: number;
-  lineHeight: number;
-  padTop: number;
-}
-
 type ResizeDir =
   | "North" | "South" | "West" | "East"
   | "NorthWest" | "NorthEast" | "SouthWest" | "SouthEast";
@@ -75,11 +69,6 @@ const modeStatusEl = document.getElementById("mode-status")!;
 const btnMode = document.getElementById("btn-mode")!;
 const btnPause = document.getElementById("btn-pause")!;
 const btnOriginal = document.getElementById("btn-original")!;
-
-/** 最小字号（CSS 像素） */
-const MIN_FONT = 9;
-/** 放不下时收紧到的行距倍数 */
-const TIGHT_LINE = 1.2;
 
 let paused = false;
 let showOriginal = false;
@@ -119,57 +108,6 @@ function blockKey(b: Block, layoutBase: [number, number]) {
   return `${b.pinned ? "p" : "s"}|${Math.round(x / 24)}|${Math.round(y / 12)}|${b.text}`;
 }
 
-
-function css(v: number) {
-  return v / window.devicePixelRatio;
-}
-
-function px(v: number) {
-  return `${css(v)}px`;
-}
-
-function overflows(el: HTMLElement) {
-  return el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
-}
-
-function applyFit(el: HTMLElement, f: Fit) {
-  el.style.fontSize = `${f.size}px`;
-  el.style.lineHeight = `${f.lineHeight}px`;
-  el.style.paddingTop = `${f.padTop}px`;
-}
-
-/**
- * 译文与原文同字号、同行距：单行块让文字在块内垂直居中，多行块首行对齐原文首行。
- * 放不下时先把行距收紧，再逐步缩小字号。
- */
-function fitText(el: HTMLElement, b: Block) {
-  const key = JSON.stringify([b.text, b.w, b.h, b.font, b.pitch, b.pad_top, b.weight, b.marker, window.devicePixelRatio]);
-  const cached = fitCache.get(key);
-  if (cached) {
-    applyFit(el, cached);
-    return;
-  }
-  let size = Math.max(MIN_FONT, css(b.font));
-  const f: Fit = {
-    size,
-    lineHeight: b.pitch > 0 ? css(b.pitch) : css(b.h),
-    padTop: b.pitch > 0 ? css(b.pad_top) : 0,
-  };
-  applyFit(el, f);
-  if (overflows(el)) {
-    f.padTop = 0;
-    f.lineHeight = Math.min(f.lineHeight, size * TIGHT_LINE);
-    applyFit(el, f);
-    while (size > MIN_FONT && overflows(el)) {
-      size = Math.max(MIN_FONT, size * 0.94);
-      f.size = size;
-      f.lineHeight = size * TIGHT_LINE;
-      applyFit(el, f);
-    }
-  }
-  if (fitCache.size > 2000) fitCache.clear();
-  fitCache.set(key, { ...f });
-}
 
 /** 按显示用的滚动量平移整个译文层；跟随不确定时变淡 */
 function applyOffset() {
@@ -283,7 +221,7 @@ function render(layout: Layout) {
   revealed = nextRevealed;
   blocksEl.replaceChildren(frag);
   pinnedEl.replaceChildren(pinnedFrag);
-  for (const [el, b] of toFit) fitText(el, b);
+  for (const [el, b] of toFit) fitText(el, b, fitCache);
 
   lastLayout = layout;
   updateStatus(layout);

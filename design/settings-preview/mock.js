@@ -51,13 +51,15 @@
         { name: "Claude", enabled: true, exe: "C:\\Users\\Demo\\AppData\\Local\\AnthropicClaude\\claude.exe", args: "", port: 39222, url_prefixes: ["https://claude.ai/"], skip_selectors: [".chat-message"], auto_relaunch: true },
         { name: "Visual Studio Code", enabled: true, exe: "C:\\Program Files\\Microsoft VS Code\\Code.exe", args: "", port: 39223, url_prefixes: [], skip_selectors: [], auto_relaunch: false },
         { name: "Notion", enabled: false, exe: "", args: "", port: 39224, url_prefixes: [], skip_selectors: [], auto_relaunch: false },
+        { name: "Paint.NET", channel: "a11y", enabled: true, exe: "C:\\Program Files\\paint.net\\PaintDotNet.exe", args: "", port: 0, url_prefixes: [], skip_selectors: [], auto_relaunch: true },
       ],
     },
   };
   const statuses = [
-    { port: 39222, name: "Claude", enabled: true, state: "attached", message: "", pages: [{ id: "1", url: "https://claude.ai/new", title: "Claude" }, { id: "2", url: "https://claude.ai/code", title: "Claude Code" }], show: true, translated: 1284, engine_batches: 37 },
-    { port: 39223, name: "Visual Studio Code", enabled: true, state: "no_port", message: zh ? "程序正在运行，但没有带调试端口启动。点「以沉浸模式重启」即可。" : "The app is running without a debugging port. Click “Restart in immersive mode”.", pages: [], show: false, translated: 0, engine_batches: 0 },
-    { port: 39224, name: "Notion", enabled: false, state: "disabled", message: "", pages: [], show: false, translated: 0, engine_batches: 0 },
+    { key: "cdp:39222", channel: "cdp", port: 39222, name: "Claude", enabled: true, state: "attached", message: "", pages: [{ id: "1", url: "https://claude.ai/new", title: "Claude" }, { id: "2", url: "https://claude.ai/code", title: "Claude Code" }], show: true, translated: 1284, engine_batches: 37 },
+    { key: "cdp:39223", channel: "cdp", port: 39223, name: "Visual Studio Code", enabled: true, state: "no_port", message: zh ? "程序正在运行，但没有带调试端口启动。点「以沉浸模式重启」即可。" : "The app is running without a debugging port. Click “Restart in immersive mode”.", pages: [], show: false, translated: 0, engine_batches: 0 },
+    { key: "cdp:39224", channel: "cdp", port: 39224, name: "Notion", enabled: false, state: "disabled", message: "", pages: [], show: false, translated: 0, engine_batches: 0 },
+    { key: "a11y:c:\\program files\\paint.net\\paintdotnet.exe", channel: "a11y", port: 0, name: "Paint.NET", enabled: true, state: "attached", message: "", pages: [{ id: "1", url: "", title: "Untitled - Paint.NET" }], show: true, translated: 214, engine_batches: 6 },
   ];
   const words = [["New chat", "新聊天", "claude.exe", "Claude", false], ["Search conversations", "搜索对话", "claude.exe", "Claude", false], ["Recents", "最近", "claude.exe", "Claude", false], ["Start a new project", "开始一个新项目", "", "", false], ["Upload files", "上传文件", "claude.exe", "Claude", false], ["Claude Sonnet 4", "Claude Sonnet 4", "claude.exe", "Claude", true], ["Copy link", "复制链接", "", "", false], ["Rename", "重命名", "claude.exe", "Claude", false], ["Delete conversation", "删除对话", "claude.exe", "Claude", false], ["Model", "模型", "claude.exe", "Claude", false], ["Extended thinking", "扩展思考", "claude.exe", "Claude", false], ["Add to project", "添加到项目", "", "", false]];
   // 按应用隔离的短词归属所在软件；共享长句列出用过它的软件
@@ -119,7 +121,12 @@
     reveal_file: () => null,
     settings_save: (a) => { Object.assign(config, JSON.parse(JSON.stringify(a.config))); },
     immersive_status: () => statuses,
-    immersive_detect: () => [{ name: "Slack", exe: "C:\\Users\\Demo\\AppData\\Local\\slack\\slack.exe", port: null, configured: false }, { name: "Claude", exe: "C:\\...\\claude.exe", port: 39222, configured: true }],
+    immersive_detect: () => [
+      { name: "Slack", exe: "C:\\Users\\Demo\\AppData\\Local\\slack\\slack.exe", kind: "electron", port: null, configured: false },
+      { name: "Claude", exe: "C:\\...\\claude.exe", kind: "electron", port: 39222, configured: true },
+      { name: "Notepad++", exe: "C:\\Program Files\\Notepad++\\notepad++.exe", kind: "native", port: null, configured: false },
+    ],
+    immersive_detect_kind: () => null,
     store_apps: () => [
       { id: "claude.exe", name: "Claude", count: rows.filter((x) => x.scope === "claude.exe").length },
       { id: "", name: "", count: rows.filter((x) => x.scope === "").length },

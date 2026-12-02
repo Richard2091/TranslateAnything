@@ -11,6 +11,7 @@
 //! | `capture::{monitor_at, Capturer, capture_under, cursor_state, nav_key_down}` | 显示器信息、截翻译框下面的画面、光标与翻页键状态 |
 //! | `input::run` | 全局滚轮监听（只读），事件交给 `crate::input::emit` |
 //! | `procs::{port_owner, exe_path, command_line, processes, age, close_windows, terminate}` | 进程与端口查询 |
+//! | `a11y::{snapshot, windows_of, window_info, print_window, Watcher, place_overlay, …}` | 无障碍接口：读界面文字、跟随变化、贴译文的覆盖层 |
 //! | `launch::spawn` | 带参数启动目标应用并与本程序脱离 |
 //! | `appinfo::{friendly_name, icon_rgba}` | 程序的显示名与图标 |
 //! | `autostart::{status, set}` | 登录自启动 |

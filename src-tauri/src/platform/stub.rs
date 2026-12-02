@@ -177,3 +177,51 @@ pub mod update {
         Err(super::unsupported_io())
     }
 }
+
+pub mod a11y {
+    use crate::immersive::a11y::{Event, IRect, Node, WindowInfo};
+    use image::RgbaImage;
+    use std::sync::Arc;
+
+    pub fn snapshot(_window: isize) -> Result<Vec<Node>, String> {
+        Err(super::unsupported())
+    }
+
+    pub fn window_info(_window: isize) -> Option<WindowInfo> {
+        None
+    }
+
+    pub fn windows_of(_pids: &[u32]) -> Result<(Vec<WindowInfo>, Vec<u32>), String> {
+        Err(super::unsupported())
+    }
+
+    pub fn processes_with_windows() -> Vec<(u32, String)> {
+        Vec::new()
+    }
+
+    pub fn print_window(_window: isize) -> Result<(RgbaImage, IRect), String> {
+        Err(super::unsupported())
+    }
+
+    pub fn inaccessible(_pid: u32) -> bool {
+        false
+    }
+
+    pub fn overlay_handle(_win: &tauri::WebviewWindow) -> Option<isize> {
+        None
+    }
+
+    pub fn prepare_overlay(_overlay: isize) {}
+
+    pub fn place_overlay(_overlay: isize, _target: &WindowInfo) {}
+
+    pub fn hide_overlay(_overlay: isize) {}
+
+    pub struct Watcher;
+
+    impl Watcher {
+        pub fn start(_pids: Vec<u32>, _sink: Arc<dyn Fn(Event) + Send + Sync>) -> Result<Self, String> {
+            Err(super::unsupported())
+        }
+    }
+}

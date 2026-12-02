@@ -312,6 +312,11 @@ pub fn nav_key_down() -> bool {
 /// 测试用：直接让指定窗口把自己画出来（窗口可以在后台被遮挡，不必切到前台）
 #[cfg(test)]
 pub fn capture_window(hwnd_raw: isize) -> Result<RgbaImage, String> {
+    print_window(hwnd_raw).map(|(image, _)| image)
+}
+
+/// 让指定窗口把自己画出来（窗口可以在后台被遮挡，不必切到前台），同时返回窗口外框（屏幕坐标）
+pub fn print_window(hwnd_raw: isize) -> Result<(RgbaImage, crate::immersive::a11y::IRect), String> {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
@@ -321,6 +326,10 @@ pub fn capture_window(hwnd_raw: isize) -> Result<RgbaImage, String> {
         let mut r = RECT::default();
         GetWindowRect(hwnd, &mut r).map_err(|e| e.to_string())?;
         let (w, h) = (r.right - r.left, r.bottom - r.top);
+        if w <= 0 || h <= 0 {
+            return Err(t!("err.capture.empty_region"));
+        }
+        let rect = crate::immersive::a11y::IRect { x: r.left, y: r.top, w, h };
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
         let bmp = CreateCompatibleBitmap(screen, w, h);
@@ -351,7 +360,8 @@ pub fn capture_window(hwnd_raw: isize) -> Result<RgbaImage, String> {
             px.swap(0, 2);
             px[3] = 255;
         }
-        RgbaImage::from_raw(w as u32, h as u32, buf).ok_or_else(|| t!("err.capture.bad_size"))
+        let image = RgbaImage::from_raw(w as u32, h as u32, buf).ok_or_else(|| t!("err.capture.bad_size"))?;
+        Ok((image, rect))
     }
 }
 

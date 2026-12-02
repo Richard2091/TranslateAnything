@@ -158,9 +158,9 @@ pub fn theme_of(pref: &str) -> Option<tauri::Theme> {
 }
 
 /// 单独开关某个应用
-pub fn set_target_enabled(app: &AppHandle, port: u16, enabled: bool) -> Result<(), String> {
+pub fn set_target_enabled(app: &AppHandle, key: &str, enabled: bool) -> Result<(), String> {
     let mut cfg = config::load()?;
-    let t = cfg.immersive.targets.iter_mut().find(|t| t.port == port).ok_or_else(|| t!("err.immersive.app_not_found"))?;
+    let t = cfg.immersive.targets.iter_mut().find(|t| t.key() == key).ok_or_else(|| t!("err.immersive.app_not_found"))?;
     t.enabled = enabled;
     config::save(&cfg)?;
     immersive::reload(app);
@@ -168,8 +168,8 @@ pub fn set_target_enabled(app: &AppHandle, port: u16, enabled: bool) -> Result<(
 }
 
 #[tauri::command]
-pub fn immersive_set_enabled(app: AppHandle, port: u16, enabled: bool) -> Result<(), String> {
-    set_target_enabled(&app, port, enabled)
+pub fn immersive_set_enabled(app: AppHandle, key: String, enabled: bool) -> Result<(), String> {
+    set_target_enabled(&app, &key, enabled)
 }
 
 #[tauri::command]
@@ -177,10 +177,10 @@ pub fn immersive_status(app: AppHandle) -> Vec<TargetStatus> {
     immersive::statuses(&app)
 }
 
-/// 原文 / 译文切换；`port` 为空表示所有应用
+/// 原文 / 译文切换；`key` 为空表示所有应用
 #[tauri::command]
-pub fn immersive_set_show(app: AppHandle, port: Option<u16>, show: bool) {
-    immersive::set_show(&app, port, show);
+pub fn immersive_set_show(app: AppHandle, key: Option<String>, show: bool) {
+    immersive::set_show(&app, key.as_deref(), show);
 }
 
 #[tauri::command]
@@ -191,6 +191,15 @@ pub async fn immersive_launch(app: AppHandle, port: u16) -> Result<String, Strin
 #[tauri::command]
 pub async fn immersive_detect() -> Vec<DetectedApp> {
     immersive::detect_apps().await
+}
+
+/// 程序属于哪一类（Electron / CEF / WebView2 走原地改写；其余为 None，走贴译文）
+#[tauri::command]
+pub async fn immersive_detect_kind(exe: String) -> Option<immersive::procs::Kind> {
+    tauri::async_runtime::spawn_blocking(move || immersive::procs::detect_kind(std::path::Path::new(exe.trim())))
+        .await
+        .ok()
+        .flatten()
 }
 
 /// 程序的显示名（版本信息里的名称，没有则用文件名）

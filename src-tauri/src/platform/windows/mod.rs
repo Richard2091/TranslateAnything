@@ -1,5 +1,6 @@
 //! Windows 实现。各子模块的接口与 `platform::stub` 一一对应。
 
+pub mod a11y;
 pub mod appinfo;
 pub mod autostart;
 pub mod capture;

@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "框选遮罩、翻译框与设置窗口的权限",
-  "windows": ["overlay", "frame-*", "settings"],
+  "description": "框选遮罩、翻译框、设置窗口与贴译文覆盖层的权限",
+  "windows": ["overlay", "frame-*", "settings", "paste-*"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

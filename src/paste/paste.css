@@ -1,0 +1,47 @@
+/* 沉浸模式贴译文的覆盖层：透明、不接收鼠标，只画译文块（样式与翻译框的译文块一致） */
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  pointer-events: none;
+  /* 贴在原生程序上：西文用系统界面字体，中日文回退到雅黑 */
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+}
+
+#blocks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* 色块盖住原文、译文按原位置排版；只做很轻的羽化，避免盖到紧挨着的勾选框、图标 */
+.block {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* 新出现或换了内容的译文：淡入（时长与 main.ts 的 REVEAL_MS 一致） */
+.block.reveal {
+  animation: block-in 280ms ease-out both;
+}
+
+@keyframes block-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .block.reveal {
+    animation: none;
+  }
+}

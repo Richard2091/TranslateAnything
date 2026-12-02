@@ -4,6 +4,6 @@
 //! 再 `capture` / `ocr` / `input`（悬浮窗）。
 
 pub use super::stub::{
-    PROGRAM_EXTENSIONS, appinfo, autostart, capture, disable_transitions, input, launch, ocr, os_locale, procs,
+    PROGRAM_EXTENSIONS, a11y, appinfo, autostart, capture, disable_transitions, input, launch, ocr, os_locale, procs,
     single_instance, update,
 };

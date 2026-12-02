@@ -25,13 +25,14 @@ export default defineConfig(() => ({
       ignored: ["**/src-tauri/**"],
     },
   },
-  // 多页面：框选遮罩页、翻译框页、设置页
+  // 多页面：框选遮罩页、翻译框页、设置页、沉浸模式贴译文的覆盖层
   build: {
     rollupOptions: {
       input: {
         overlay: "overlay.html",
         frame: "frame.html",
         settings: "settings.html",
+        paste: "paste.html",
       },
     },
   },

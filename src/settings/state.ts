@@ -16,8 +16,12 @@ export interface FilterConfig {
   apps: Record<string, FilterRuleSet>;
 }
 
+export type Channel = "cdp" | "a11y";
+
 export interface ImmersiveTarget {
   name: string;
+  /** 接管方式：cdp 原地改写（Electron / WebView2 / CEF），a11y 贴译文（其他程序）；旧配置缺省为 cdp */
+  channel?: Channel;
   enabled: boolean;
   exe: string;
   args: string;
@@ -80,9 +84,15 @@ export interface SettingsView {
   builtin_glossary: Record<string, string>;
 }
 
-export type StateName = "off" | "disabled" | "not_running" | "no_port" | "conflict" | "waiting" | "attached";
+export type StateName = "off" | "disabled" | "not_running" | "no_port" | "conflict" | "waiting" | "attached" | "unavailable";
+
+/** 应用标识：与后端 `ImmersiveTarget::key` 一致（CDP 按端口，贴译文按程序路径） */
+export const targetKey = (tg: ImmersiveTarget): string =>
+  tg.channel === "a11y" ? `a11y:${tg.exe.trim().split("/").join("\\").toLowerCase()}` : `cdp:${tg.port}`;
 
 export interface TargetStatus {
+  key: string;
+  channel: Channel;
   port: number;
   name: string;
   enabled: boolean;

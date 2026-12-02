@@ -1,21 +1,27 @@
 //! 沉浸模式：直接改写目标应用界面里的文字，而不是在上面盖一层浮窗。
 //!
-//! 第一个通道面向 Electron / Chromium 内核应用（Claude 客户端、VS Code 等）：
-//! 应用带 `--remote-debugging-port=<端口>` 启动后，本模块通过 Chrome DevTools Protocol
-//! 连上它的每个页面，往隔离环境里注入 `inject.js`，由脚本在 DOM 里原地替换文字。
+//! 两个通道（配置里的 `channel`）：
+//! - CDP：面向 Electron / Chromium 内核应用（Claude 客户端、VS Code 等）。应用带
+//!   `--remote-debugging-port=<端口>` 启动后，本模块通过 Chrome DevTools Protocol 连上它的每个页面，
+//!   往隔离环境里注入 `inject.js`，由脚本在 DOM 里原地替换文字。
+//! - 贴译文（`a11y/`）：面向原生程序。通过系统无障碍接口读出界面文字和位置，在原位置贴一层译文。
+//!
 //! 软件本体（exe、asar）一个字节都不改，停用或退出随译即恢复原文。
 //!
-//! 管理模型：配置里每个应用对应一个"运行器"（[`Runner`]），各自有开关、原文/译文状态和运行状态。
-//! 改配置后调用 [`reload`]：只重启配置有变化的应用，术语表的变化直接推送到已打开的页面。
+//! 管理模型：配置里每个应用对应一个"运行器"（[`Runner`]），各自有开关、原文/译文状态和运行状态，
+//! 以 [`ImmersiveTarget::key`] 区分。改配置后调用 [`reload`]：只重启配置有变化的应用，
+//! 术语表的变化直接推送到已打开的页面。
 //!
-//! 身份校验：调试端口背后的进程必须就是配置里的程序（`exe`），否则拒绝接管。
+//! 身份校验：CDP 通道调试端口背后的进程必须就是配置里的程序（`exe`），否则拒绝接管；
+//! 贴译文通道只处理该程序自己的窗口。
 
+pub mod a11y;
 mod cdp;
 mod launch;
 pub mod procs;
 mod session;
 
-use crate::config::{self, ImmersiveTarget};
+use crate::config::{self, Channel, ImmersiveTarget};
 use crate::translate;
 use serde::Serialize;
 use serde_json::json;
@@ -46,6 +52,8 @@ pub enum State {
     Waiting,
     /// 已连上
     Attached,
+    /// 接管不了：以管理员身份运行、当前平台不支持等（贴译文通道）
+    Unavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -58,13 +66,16 @@ pub struct PageInfo {
 /// 推给设置界面和托盘的单个应用状态
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TargetStatus {
+    /// 应用标识（[`ImmersiveTarget::key`]）
+    pub key: String,
+    pub channel: Channel,
     pub port: u16,
     pub name: String,
     pub enabled: bool,
     pub state: State,
     /// 给人看的状态说明
     pub message: String,
-    /// 已接管的页面
+    /// 已接管的页面（贴译文通道为已覆盖的窗口）
     pub pages: Vec<PageInfo>,
     /// true = 显示译文，false = 显示原文
     pub show: bool,
@@ -80,6 +91,8 @@ pub struct TargetStatus {
 impl TargetStatus {
     fn new(t: &ImmersiveTarget, state: State, message: &str) -> Self {
         Self {
+            key: t.key(),
+            channel: t.channel,
             port: t.port,
             name: t.name.clone(),
             enabled: t.enabled,
@@ -139,12 +152,12 @@ pub fn reload(app: &AppHandle) {
     let state = app.state::<ImmersiveState>();
     {
         let mut runners = state.runners.lock().unwrap();
-        let mut old: HashMap<u16, Runner> = runners.drain(..).map(|r| (r.cfg.port, r)).collect();
+        let mut old: HashMap<String, Runner> = runners.drain(..).map(|r| (r.cfg.key(), r)).collect();
         for t in &cfg.immersive.targets {
             let active = cfg.immersive.enabled && t.enabled;
             let key = json!({ "t": t, "lang": cfg.target_lang, "active": active }).to_string();
             let mut show = true;
-            if let Some(r) = old.remove(&t.port) {
+            if let Some(r) = old.remove(&t.key()) {
                 if r.key == key {
                     runners.push(r);
                     continue;
@@ -165,13 +178,11 @@ pub fn reload(app: &AppHandle) {
                 status: Arc::new(Mutex::new(TargetStatus::new(t, st, &msg))),
             };
             if active {
-                tauri::async_runtime::spawn(supervise(
-                    app.clone(),
-                    t.clone(),
-                    runner.show.subscribe(),
-                    runner.stop.subscribe(),
-                    runner.status.clone(),
-                ));
+                let (show, stop, status) = (runner.show.subscribe(), runner.stop.subscribe(), runner.status.clone());
+                match t.channel {
+                    Channel::Cdp => tauri::async_runtime::spawn(supervise(app.clone(), t.clone(), show, stop, status)),
+                    Channel::A11y => tauri::async_runtime::spawn(a11y::supervise(app.clone(), t.clone(), show, stop, status)),
+                };
             }
             runners.push(runner);
         }
@@ -258,12 +269,12 @@ pub fn notify(app: &AppHandle) {
     crate::tray::refresh(app, &list);
 }
 
-/// 设置原文 / 译文显示。`port` 为空表示所有应用
-pub fn set_show(app: &AppHandle, port: Option<u16>, show: bool) {
+/// 设置原文 / 译文显示。`key` 为空表示所有应用
+pub fn set_show(app: &AppHandle, key: Option<&str>, show: bool) {
     {
         let state = app.state::<ImmersiveState>();
         for r in state.runners.lock().unwrap().iter() {
-            if port.is_none_or(|p| p == r.cfg.port) {
+            if key.is_none_or(|k| k == r.cfg.key()) {
                 let _ = r.show.send(show);
             }
         }
@@ -297,10 +308,14 @@ pub async fn shutdown(app: &AppHandle) {
     }
 }
 
+/// CDP 通道某个端口对应应用的状态（"以沉浸模式启动"流程用）
 pub(crate) fn status_of(app: &AppHandle, port: u16) -> Option<SharedStatus> {
     let state = app.state::<ImmersiveState>();
     let runners = state.runners.lock().unwrap();
-    runners.iter().find(|r| r.cfg.port == port).map(|r| r.status.clone())
+    runners
+        .iter()
+        .find(|r| r.cfg.channel == Channel::Cdp && r.cfg.port == port)
+        .map(|r| r.status.clone())
 }
 
 // ───────────────────────── 守护任务 ─────────────────────────

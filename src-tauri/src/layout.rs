@@ -537,7 +537,7 @@ fn stroke_ratio(stroke: f32, em: f32, light_on_dark: bool) -> f32 {
     stroke / em.max(1.0) / if light_on_dark { 1.25 } else { 1.0 }
 }
 
-fn weight_from_stroke(stroke: f32, em: f32, light_on_dark: bool) -> u16 {
+pub(crate) fn weight_from_stroke(stroke: f32, em: f32, light_on_dark: bool) -> u16 {
     let ratio = stroke_ratio(stroke, em, light_on_dark);
     if ratio > 0.13 {
         700
@@ -661,7 +661,7 @@ fn boxed_align(image: &RgbaImage, cover: &Rect, bg: Rgb, em: f32) -> &'static st
 
 /// 估算笔画宽度（物理像素，可带小数）：每个像素按"离背景色多远"折算成覆盖度（抗锯齿边缘算半个像素），
 /// 一行里连续的有墨像素构成一段，段内覆盖度之和即该处笔画宽度，取所有段的中位数
-fn stroke_width(image: &RgbaImage, r: &Rect, bg: Rgb, fg: Rgb) -> f32 {
+pub(crate) fn stroke_width(image: &RgbaImage, r: &Rect, bg: Rgb, fg: Rgb) -> f32 {
     let full = dist(bg, fg) as f32;
     if full < 60.0 {
         return 0.0;

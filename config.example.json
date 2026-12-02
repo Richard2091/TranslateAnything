@@ -30,6 +30,7 @@
     "targets": [
       {
         "name": "Claude 客户端",
+        "channel": "cdp",
         "enabled": true,
         "exe": "C:\\Users\\你的用户名\\AppData\\Local\\AnthropicClaude\\app-版本号\\claude.exe",
         "args": "",
@@ -37,6 +38,13 @@
         "url_prefixes": [],
         "skip_selectors": [],
         "auto_relaunch": true
+      },
+      {
+        "name": "写字板",
+        "channel": "a11y",
+        "enabled": true,
+        "exe": "C:\\Program Files\\Windows NT\\Accessories\\wordpad.exe",
+        "port": 0
       }
     ]
   },

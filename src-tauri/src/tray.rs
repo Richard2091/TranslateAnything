@@ -40,6 +40,7 @@ fn short_state(s: &TargetStatus) -> String {
         State::Waiting => "tray.state.waiting",
         State::Attached if s.show => "tray.state.showing_translation",
         State::Attached => "tray.state.showing_original",
+        State::Unavailable => "tray.state.unavailable",
     })
 }
 
@@ -61,7 +62,7 @@ fn build_menu(app: &AppHandle, list: &[TargetStatus]) -> tauri::Result<Menu<Wry>
     )?)?;
     for s in list {
         let text = t!("tray.target", name = s.name, state = short_state(s));
-        let id = format!("target:{}", s.port);
+        let id = format!("target:{}", s.key);
         menu.append(&CheckMenuItem::with_id(app, id, text, s.state != State::Off, s.enabled, None::<&str>)?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -80,7 +81,7 @@ pub fn refresh_now(app: &AppHandle) {
 
 /// 应用状态变化后更新托盘菜单
 pub fn refresh(app: &AppHandle, list: &[TargetStatus]) {
-    let sig: Vec<_> = list.iter().map(|s| (s.port, &s.name, s.enabled, s.state, s.show)).collect();
+    let sig: Vec<_> = list.iter().map(|s| (&s.key, &s.name, s.enabled, s.state, s.show)).collect();
     let update = crate::update::pending().map(|u| u.latest);
     let sig = format!("{}{update:?}{sig:?}", crate::i18n::locale());
     {
@@ -130,9 +131,9 @@ fn on_menu(app: &AppHandle, event: tauri::menu::MenuEvent) {
             });
         }
         other => {
-            if let Some(port) = other.strip_prefix("target:").and_then(|p| p.parse::<u16>().ok()) {
-                let enabled = immersive::statuses(app).iter().find(|s| s.port == port).is_some_and(|s| s.enabled);
-                if let Err(e) = settings::set_target_enabled(app, port, !enabled) {
+            if let Some(key) = other.strip_prefix("target:") {
+                let enabled = immersive::statuses(app).iter().find(|s| s.key == key).is_some_and(|s| s.enabled);
+                if let Err(e) = settings::set_target_enabled(app, key, !enabled) {
                     eprintln!("{e}");
                 }
             }

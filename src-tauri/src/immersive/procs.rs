@@ -90,7 +90,7 @@ pub fn is_electron(exe: &Path) -> bool {
         })
 }
 
-/// 可接管的应用类型（都基于 Chromium，走同一套 CDP 通道，区别只在怎么带上调试端口）
+/// 可接管的应用类型。前三种都基于 Chromium，走同一套 CDP 通道，区别只在怎么带上调试端口
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -100,6 +100,8 @@ pub enum Kind {
     Cef,
     /// 系统共用的 WebView2 运行时：参数要通过环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 传给浏览器进程
     WebView2,
+    /// 其他有窗口的程序：走贴译文通道（[`super::a11y`]）
+    Native,
 }
 
 /// 程序目录带 CEF 运行库
@@ -215,6 +217,39 @@ pub fn running_apps() -> BTreeMap<PathBuf, (Kind, Option<u16>)> {
         if port.is_some_and(|p| !port_owner(p).is_some_and(|pid| owned_by(pid, exe))) {
             *port = None;
         }
+    }
+    out
+}
+
+/// 系统外壳的进程：开始菜单、搜索、输入法面板等，不列出来
+const SHELL_PROCESSES: &[&str] = &[
+    "applicationframehost.exe",
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "searchapp.exe",
+    "searchhost.exe",
+    "textinputhost.exe",
+    "lockapp.exe",
+];
+
+/// 正在运行、有可见窗口、又不属于 Electron / CEF / WebView2 的程序（贴译文通道的候选），附主窗口标题。
+/// `known` 是 [`running_apps`] 已经认出的程序
+pub fn native_apps(known: &BTreeMap<PathBuf, (Kind, Option<u16>)>) -> Vec<(PathBuf, String)> {
+    let me = std::env::current_exe().ok();
+    let mut out: Vec<(PathBuf, String)> = Vec::new();
+    for (pid, title) in crate::platform::a11y::processes_with_windows() {
+        let Some(p) = exe_path(pid) else { continue };
+        let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if me.as_ref().is_some_and(|m| same_path(m, &p))
+            || SHELL_PROCESSES.contains(&name.as_str())
+            || known.keys().any(|k| same_path(k, &p))
+            || out.iter().any(|(o, _)| same_path(o, &p))
+            || is_electron(&p)
+            || is_cef(&p)
+        {
+            continue;
+        }
+        out.push((p, title));
     }
     out
 }

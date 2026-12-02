@@ -54,6 +54,7 @@ pub fn run() {
         .manage(commands::AppState::default())
         .manage(live::LiveState::default())
         .manage(immersive::ImmersiveState::default())
+        .manage(immersive::a11y::PasteState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -143,6 +144,8 @@ pub fn run() {
             settings::immersive_set_show,
             settings::immersive_launch,
             settings::immersive_detect,
+            settings::immersive_detect_kind,
+            immersive::a11y::paste_ready,
             settings::app_name,
             settings::app_icon,
             settings::store_apps,

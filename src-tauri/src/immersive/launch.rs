@@ -33,7 +33,7 @@ pub async fn launch(app: &AppHandle, port: u16, allow_force: bool) -> Result<Str
         .immersive
         .targets
         .iter()
-        .find(|t| t.port == port)
+        .find(|t| t.channel == config::Channel::Cdp && t.port == port)
         .cloned()
         .ok_or_else(|| t!("err.immersive.no_config"))?;
     // 守护任务排队后，用户可能已经关闭总开关或停用这一项。
@@ -73,7 +73,7 @@ pub async fn launch(app: &AppHandle, port: u16, allow_force: bool) -> Result<Str
         .immersive
         .targets
         .into_iter()
-        .find(|t| t.port == port)
+        .find(|t| t.channel == config::Channel::Cdp && t.port == port)
         .map(|t| t.args)
         .unwrap_or_default();
     let e = exe.clone();
@@ -166,7 +166,7 @@ fn spawn(exe: &Path, args: &str, webview2_port: Option<u16>) -> Result<(), Strin
 
 fn save_args(port: u16, args: &str) -> Result<(), String> {
     let mut cfg = config::load()?;
-    if let Some(t) = cfg.immersive.targets.iter_mut().find(|t| t.port == port) {
+    if let Some(t) = cfg.immersive.targets.iter_mut().find(|t| t.channel == config::Channel::Cdp && t.port == port) {
         if t.args != args {
             t.args = args.to_string();
             config::save(&cfg)?;
@@ -200,13 +200,28 @@ pub struct DetectedApp {
     pub configured: bool,
 }
 
-/// 列出正在运行、可以接管的应用（Electron / CEF / WebView2）
+/// 列出正在运行、可以接管的应用：Electron / CEF / WebView2 在前（原地改写），其余有窗口的程序在后（贴译文）
 pub async fn detect_apps() -> Vec<DetectedApp> {
     let configured: Vec<String> = config::load()
         .map(|c| c.immersive.targets.into_iter().map(|t| t.exe).collect())
         .unwrap_or_default();
     // 读版本信息要访问文件，一并放到后台线程
-    let apps = blocking(|| procs::running_apps().into_iter().map(|(exe, v)| (display_name(&exe), exe, v)).collect::<Vec<_>>()).await;
+    let apps = blocking(|| {
+        let web = procs::running_apps();
+        let mut native: Vec<(String, std::path::PathBuf, (procs::Kind, Option<u16>))> = procs::native_apps(&web)
+            .into_iter()
+            .map(|(exe, title)| {
+                // 没有版本信息里的名称时，窗口标题比文件名好认
+                let name = crate::platform::appinfo::friendly_name(&exe).unwrap_or_else(|| if title.is_empty() { file_name(&exe) } else { title });
+                (name, exe, (procs::Kind::Native, None))
+            })
+            .collect();
+        native.sort_by_key(|(name, _, _)| name.to_lowercase());
+        let mut all: Vec<_> = web.into_iter().map(|(exe, v)| (display_name(&exe), exe, v)).collect();
+        all.extend(native);
+        all
+    })
+    .await;
     apps.into_iter()
         .map(|(name, exe, (kind, port))| DetectedApp {
             name,
