@@ -139,6 +139,18 @@ function updateCard(row: (label: string, desc: string, control: HTMLElement, aut
       switchEl(c.update?.auto_check ?? true, (on) => saveConfig((x) => (x.update = { ...x.update, auto_check: on }))),
       true,
     ),
+    row(
+      t("general.about"),
+      t("general.aboutDesc"),
+      h(
+        "div",
+        { class: "row", style: "gap:4px;justify-content:flex-end;flex-wrap:wrap" },
+        ...(["site", "repo", "issues", "releases"] as const).map((link) =>
+          h("button", { class: "btn ghost sm", onclick: () => void invoke("open_link", { link }).catch((e) => toast(errText(e), true)) }, t(`general.link.${link}`)),
+        ),
+      ),
+      true,
+    ),
   );
 }
 

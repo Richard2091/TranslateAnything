@@ -170,6 +170,7 @@ pub fn run() {
             settings::update_check,
             settings::update_install,
             settings::update_open_page,
+            settings::open_link,
         ])
         .build(tauri::generate_context!())
         .expect("启动 Tauri 应用失败");

@@ -15,6 +15,8 @@ use tauri::{AppHandle, Emitter};
 
 /// 发布更新的仓库
 pub const REPO: &str = "Richard2091/TranslateAnything";
+/// 官网
+pub const SITE: &str = "https://richard2091.github.io/TranslateAnything/";
 /// 启动后多久做第一次自动检查（不和启动抢资源）
 const FIRST_CHECK: Duration = Duration::from_secs(20);
 /// 常驻期间的自动检查间隔
@@ -398,6 +400,26 @@ pub fn open_page() -> Result<(), String> {
         .filter(|u| u.starts_with("https://github.com/"))
         .unwrap_or_else(|| format!("https://github.com/{REPO}/releases/latest"));
     crate::dialog::open_url(&url)
+}
+
+/// 设置页"关于"里的链接：只开这几个固定地址，不接受前端传来的任意网址
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Link {
+    Site,
+    Repo,
+    Issues,
+    Releases,
+}
+
+pub fn link_url(link: Link) -> String {
+    match link {
+        // 官网按界面语言打开（中文以外一律英文）
+        Link::Site => format!("{SITE}?lang={}", if crate::i18n::locale().starts_with("zh") { "zh-CN" } else { "en" }),
+        Link::Repo => format!("https://github.com/{REPO}"),
+        Link::Issues => format!("https://github.com/{REPO}/issues"),
+        Link::Releases => format!("https://github.com/{REPO}/releases"),
+    }
 }
 
 /// 安装程序参数（与 tauri-plugin-updater 一致）：`/UPDATE` 直接覆盖安装、不先卸载旧版；

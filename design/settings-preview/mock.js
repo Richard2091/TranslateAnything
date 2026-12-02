@@ -88,7 +88,7 @@
     app_version: () => ({ version: "0.3.0", arch: "x64", portable: false, repo: "Richard2091/TranslateAnything", mirrors: ["https://gh-proxy.com/", "https://ghfast.top/"] }),
     update_state: () => null,
     update_check: async () => { await new Promise((r) => setTimeout(r, 600)); return { current: "0.3.0", latest: "0.3.0", newer: false, url: "", published_at: "", notes: "", asset_name: null, asset_size: 0, via: "github.com" }; },
-    update_install: () => null, update_open_page: () => null,
+    update_install: () => null, update_open_page: () => null, open_link: () => null,
     settings_take_goto: () => null,
     // 程序图标 / 网站图标：预览里没有，界面会退回通用图标
     app_icon: () => new ArrayBuffer(0),

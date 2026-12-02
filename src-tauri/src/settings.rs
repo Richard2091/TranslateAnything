@@ -499,3 +499,8 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
 pub fn update_open_page() -> Result<(), String> {
     crate::update::open_page()
 }
+
+#[tauri::command]
+pub fn open_link(link: crate::update::Link) -> Result<(), String> {
+    crate::dialog::open_url(&crate::update::link_url(link))
+}
