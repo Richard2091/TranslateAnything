@@ -84,7 +84,7 @@ On the **Engines** page you can switch between **translation engines / LLM** wit
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/Richard2091/TranslateAnything/releases/latest):
+Get the latest version from [Releases](https://github.com/Richard2091/TranslateAnything/releases/latest) (see the [changelog](CHANGELOG.en.md) for what changed in each version):
 
 | Your PC | Download |
 |---|---|

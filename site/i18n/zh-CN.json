@@ -126,6 +126,14 @@
 
   "footer.license": "基于 MIT 许可证开源",
   "footer.source": "源代码",
+  "footer.changelog": "更新日志",
+
+  "changelog.meta.title": "更新日志 — 随译 Translate Anything",
+  "changelog.meta.desc": "随译各版本的新功能、改进与修复。",
+  "changelog.title": "更新日志",
+  "changelog.desc": "每个版本的新功能、改进与修复。",
+  "changelog.latest": "最新",
+  "changelog.unavailable": "暂时取不到更新日志，请到 GitHub 查看。",
 
   "desk": {
     "lang": { "app": "en", "poster": "ja", "video": "fr", "dst": "zh-CN" },

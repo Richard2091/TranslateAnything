@@ -11,6 +11,16 @@
       const en = await load("en");
       return { ...en, ...(lang === "en" ? {} : await load(lang)) };
     })());
+  // 检查更新：默认已是最新；地址加 ?update=1 模拟有一个新版本，?update=2 模拟跨两个版本（预览更新弹窗用）
+  const demoUpdate = () => {
+    const n = Number(new URLSearchParams(location.search).get("update")) || 0;
+    const notes = [
+      { version: "0.3.2", date: "2026-12-10", text: { "zh-CN": "### 新增\n\n- **更新日志**：设置里的「更新日志」改为打开官网的更新日志页。\n\n### 修复\n\n- 修复了 `latest.json` 里缺少更新说明的问题。", en: "### New\n\n- **Changelog**: the Changelog link in Settings now opens the changelog page on the website.\n\n### Fixes\n\n- Release notes are now included in `latest.json`." } },
+      { version: "0.3.1", date: "2026-12-02", text: { "zh-CN": "### 新外观\n\n- **设置窗口换新外观**，与新官网同一套视觉。", en: "### A fresh look\n\n- **Redesigned settings window**, matching the new website." } },
+    ].slice(0, n);
+    const latest = n ? "0.3.2" : "0.3.0";
+    return { current: "0.3.0", latest, newer: n > 0, url: "", published_at: n ? "2026-12-10T08:00:00Z" : "", notes, asset_name: n ? `Translate.Anything_${latest}_x64-setup.exe` : null, asset_size: n ? 9123456 : 0, via: "github.com" };
+  };
   const ai = (name, type, base_url, model) => ({ name, type, base_url, api_key: "sk-demo", region: "", model, proxy: null, concurrency: 4 });
   const config = {
     hotkey: "Alt+T",
@@ -87,7 +97,7 @@
     ui_i18n: async () => ({ locale: lang, messages: await messages(), locales: [["zh-CN", "简体中文"], ["en", "English"]] }),
     app_version: () => ({ version: "0.3.0", arch: "x64", portable: false, repo: "Richard2091/TranslateAnything", mirrors: ["https://gh-proxy.com/", "https://ghfast.top/"] }),
     update_state: () => null,
-    update_check: async () => { await new Promise((r) => setTimeout(r, 600)); return { current: "0.3.0", latest: "0.3.0", newer: false, url: "", published_at: "", notes: "", asset_name: null, asset_size: 0, via: "github.com" }; },
+    update_check: async () => { await new Promise((r) => setTimeout(r, 600)); return demoUpdate(); },
     update_install: () => null, update_open_page: () => null, open_link: () => null,
     settings_take_goto: () => null,
     // 程序图标 / 网站图标：预览里没有，界面会退回通用图标

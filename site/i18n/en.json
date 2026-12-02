@@ -126,6 +126,14 @@
 
   "footer.license": "Open source under the MIT License",
   "footer.source": "Source code",
+  "footer.changelog": "Changelog",
+
+  "changelog.meta.title": "Changelog — Translate Anything",
+  "changelog.meta.desc": "New features, improvements and fixes in each version of Translate Anything.",
+  "changelog.title": "Changelog",
+  "changelog.desc": "New features, improvements and fixes in each version.",
+  "changelog.latest": "Latest",
+  "changelog.unavailable": "Couldn't load the changelog. Please see GitHub instead.",
 
   "desk": {
     "lang": { "app": "zh-CN", "poster": "ja", "video": "fr", "dst": "en" },

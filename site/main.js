@@ -1,17 +1,9 @@
-// 官网页面逻辑：界面语言、明暗主题、最新版本信息、下载按钮，以及首屏的模拟桌面（desk.js）。
+// 首页逻辑：最新版本信息、下载按钮，以及首屏的模拟桌面（desk.js）；界面语言和明暗主题见 shell.js。
 // 文案在 i18n/<语言>.json（以 zh-CN 为准，en 同步补齐）；版本信息在 release.json（发布官网时生成，见 scripts/build-site.mjs）。
 
 import { createDesk } from "./desk.js";
 import { download, githubUrl } from "./download.js";
-
-const html = document.documentElement;
-const $ = (id) => document.getElementById(id);
-
-// ───────────────────────── 界面语言 ─────────────────────────
-
-let lang = html.lang === "zh-CN" ? "zh-CN" : "en";
-let msgs = {};
-const t = (key, vars = {}) => (msgs[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+import { $, html, initShell, lang, messages, setLang, t } from "./shell.js";
 
 // 模拟桌面出了问题也不能影响下载
 let desk = null;
@@ -21,33 +13,7 @@ try {
   console.error("模拟桌面初始化失败", e);
 }
 
-async function setLang(next) {
-  const resp = await fetch(`i18n/${next}.json`);
-  if (!resp.ok) throw new Error(`文案载入失败：${resp.status}`);
-  msgs = await resp.json();
-  lang = next;
-  html.lang = next;
-  document.title = t("meta.title");
-  document.querySelector('meta[name="description"]').content = t("meta.desc");
-  for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
-  for (const el of document.querySelectorAll("[data-i18n-alt]")) el.alt = t(el.dataset.i18nAlt);
-  for (const el of document.querySelectorAll("[data-i18n-label]")) el.setAttribute("aria-label", t(el.dataset.i18nLabel));
-  showShots();
-  labelTheme();
-  renderRelease();
-  renderState();
-  try {
-    desk?.setData(t, msgs.desk ?? {});
-  } catch (e) {
-    console.error("模拟桌面载入文案失败", e);
-  }
-}
-
-// ───────────────────────── 明暗主题 ─────────────────────────
-// 初始主题在 index.html 开头的脚本里定好（上次的选择 → 系统设置）；没手动选过时跟着系统变
-
-const themeBtn = $("theme");
-const dark = matchMedia("(prefers-color-scheme: dark)");
+// ───────────────────────── 界面语言与明暗主题（见 shell.js） ─────────────────────────
 
 /** 截图按界面语言和主题各有一套（scripts/screenshots.mjs 生成） */
 function showShots() {
@@ -57,45 +23,18 @@ function showShots() {
   }
 }
 
-function labelTheme() {
-  const key = html.dataset.theme === "dark" ? "theme.toLight" : "theme.toDark";
-  themeBtn.setAttribute("aria-label", t(key));
-  themeBtn.title = t(key);
-}
-
-function setTheme(theme) {
-  if (theme === html.dataset.theme) return;
-  // 切换时临时开启颜色过渡（style.css 的 html.theming），过渡完就去掉
-  html.classList.add("theming");
-  setTimeout(() => html.classList.remove("theming"), 400);
-  html.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#05070c" : "#f5f7fb";
-  labelTheme();
-  showShots();
-}
-
-themeBtn.addEventListener("click", () => {
-  const next = html.dataset.theme === "dark" ? "light" : "dark";
-  try {
-    localStorage.setItem("theme", next);
-  } catch {}
-  setTheme(next);
-});
-
-dark.addEventListener("change", (e) => {
-  let saved = null;
-  try {
-    saved = localStorage.getItem("theme");
-  } catch {}
-  if (!saved) setTheme(e.matches ? "dark" : "light");
-});
-
-$("lang").addEventListener("click", () => {
-  const next = lang === "zh-CN" ? "en" : "zh-CN";
-  try {
-    localStorage.setItem("lang", next);
-  } catch {}
-  void setLang(next).catch(console.error);
+initShell({
+  onLang() {
+    showShots();
+    renderRelease();
+    renderState();
+    try {
+      desk?.setData(t, messages().desk ?? {});
+    } catch (e) {
+      console.error("模拟桌面载入文案失败", e);
+    }
+  },
+  onTheme: showShots,
 });
 
 // ───────────────────────── 版本与安装包 ─────────────────────────
@@ -145,7 +84,7 @@ function renderRelease() {
   }
   $("packages").replaceChildren(
     ...list.map((p) => {
-      const note = msgs[`pkg.${p.kind}.note`];
+      const note = messages()[`pkg.${p.kind}.note`];
       const button = el("a", { className: p === best ? "btn primary" : "btn", href: githubUrl(release, p.asset.name), rel: "noopener", textContent: t("pkg.get") });
       button.addEventListener("click", (e) => start(e, p.asset));
       return el(
@@ -238,8 +177,6 @@ async function loadRelease() {
   loaded = true;
 }
 
-// 文案万一载入不了，也别让页面一直藏着
-setTimeout(() => html.classList.remove("i18n-pending"), 2500);
 await Promise.all([detect(), loadRelease()]);
 await setLang(lang).catch(console.error);
 html.classList.remove("i18n-pending");

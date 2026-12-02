@@ -3304,6 +3304,27 @@ textarea.rule-box {
   margin-top: 0;
 }
 
+/* 跨了几个版本时，每版说明前的版本号和日期 */
+.update-version {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 16px 0 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.update-version:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.update-version span {
+  font-size: 12px;
+}
+
 .update-notes p {
   margin: 4px 0;
 }

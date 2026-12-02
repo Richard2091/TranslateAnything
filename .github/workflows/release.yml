@@ -3,7 +3,10 @@
 # 用法：先把 package.json、src-tauri/Cargo.toml、src-tauri/tauri.conf.json 三处版本号改成一致，
 # 提交后打标签并推送，例如：
 #   git tag v0.2.0 && git push origin v0.2.0
+# 打标签前先在 CHANGELOG.md / CHANGELOG.en.md 写好这一版的更新说明（格式见 scripts/changelog.mjs），没写会直接失败。
 # 工作流会建一个“草稿” Release 并上传各架构安装包，确认无误后在 GitHub 网页上手动发布。
+# 发布页正文和更新清单里的说明都由 CHANGELOG 生成；之后要改说明就改 CHANGELOG 推到 main，
+# notes.yml 会自动同步，不要在网页上改。
 # 也可以在 Actions 页面手动运行（workflow_dispatch），用于试打包。
 #
 # 后续适配 Linux / macOS 的计划见 docs/02-技术方案.md「多平台打包与发布」一节。
@@ -24,8 +27,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 发布页正文：取 CHANGELOG 里这一版的说明，上中文、下英文，附下载说明。没写说明就不打包，免得白跑
+  notes:
+    name: 准备更新说明
+    runs-on: ubuntu-latest
+    outputs:
+      body: ${{ steps.body.outputs.body }}
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v7
+
+      - name: 生成发布页正文
+        id: body
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          node scripts/changelog.mjs body "$GITHUB_REF_NAME" > "$RUNNER_TEMP/body.md"
+          { echo 'body<<__RELEASE_BODY__'; cat "$RUNNER_TEMP/body.md"; echo '__RELEASE_BODY__'; } >> "$GITHUB_OUTPUT"
+
   build:
     name: 打包 ${{ matrix.label }}
+    needs: notes
     strategy:
       fail-fast: false
       matrix:
@@ -93,25 +115,8 @@ jobs:
           # 手动运行时不建 Release，只把安装包作为构建产物上传
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && 'v__VERSION__' || '' }}
           releaseName: Translate Anything v__VERSION__
-          # 发布说明一律上中文、下英文；发布前在网页上补充本版更新内容时也按此格式
-          releaseBody: |
-            随译 Translate Anything v__VERSION__
-
-            ## 下载说明
-
-            - 大多数电脑（Intel / AMD 处理器）：下载文件名带 `x64` 的安装包
-            - 骁龙等 ARM 处理器的 Windows 电脑：下载文件名带 `arm64` 的安装包
-            - `.exe` 为常规安装程序，`.msi` 适合企业批量部署
-            - `_portable.zip` 为便携版：解压即用，配置和译文库存在解压目录的 `data` 文件夹里，不写用户目录（需要系统自带的 WebView2，Windows 10/11 一般都有）
-
-            ---
-
-            ## Downloads
-
-            - Most PCs (Intel / AMD): get the installer with `x64` in its name
-            - ARM-based Windows PCs (e.g. Snapdragon): get the installer with `arm64` in its name
-            - `.exe` is the regular installer; `.msi` is for managed / bulk deployment
-            - `_portable.zip` is the portable version: unzip and run. Settings and translation memory stay in the `data` folder next to the program, nothing is written to your user folder (uses the system WebView2, which Windows 10/11 normally has)
+          # 正文由 notes 任务从 CHANGELOG 生成（上中文、下英文）
+          releaseBody: ${{ needs.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
@@ -150,7 +155,7 @@ jobs:
             ${{ env.PORTABLE_ZIP }}
           if-no-files-found: error
 
-  # 更新清单 latest.json：各架构都传完后，下载本 Release 的全部安装包，记下大小和 SHA-256，并用私钥签名。
+  # 更新清单 latest.json：各架构都传完后，下载本 Release 的全部安装包，记下大小和 SHA-256，附上更新说明，并用私钥签名。
   # 程序经 releases/latest/download/latest.json 这个固定地址检查更新，GitHub 加速镜像也能转发；
   # 清单必须通过签名校验（latest.json.sig，Ed25519），安装包再按清单里的 SHA-256 校验（见 src-tauri/src/update.rs）。
   # 需要仓库 Secrets 里有 UPDATE_SIGNING_KEY（PEM 格式的 Ed25519 私钥），缺了就让发布失败，不发未签名的清单
@@ -159,9 +164,16 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    # 与同步更新说明（notes.yml）错开，免得同时改同一个 Release
+    concurrency:
+      group: release-notes
+      cancel-in-progress: false
     steps:
+      # 更新说明以 main 上的 CHANGELOG 为准：打包期间改了说明，这里也能带上
       - name: 拉取代码
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
 
       - name: 生成、签名并上传 latest.json
         env:
@@ -170,23 +182,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ -z "$UPDATE_SIGNING_KEY" ]; then
-            echo "::error::缺少 Secrets UPDATE_SIGNING_KEY，无法签名更新清单"
-            exit 1
-          fi
           work="$RUNNER_TEMP/manifest"
           mkdir -p "$work/assets"
-          key="$RUNNER_TEMP/update-key.pem"
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
-          chmod 600 "$key"
-          # 私钥对应的公钥必须是程序内置的公钥之一，否则签了也验不过
-          pub=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
-          if ! grep -q "\"$pub\"" src-tauri/src/update.rs; then
-            echo "::error::签名私钥与 update.rs 里的 UPDATE_PUBKEYS 不匹配（公钥 $pub）"
-            exit 1
-          fi
-
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$work/assets" \
             --pattern '*.exe' --pattern '*.msi' --pattern '*.zip'
           manifest="$work/latest.json"
@@ -198,12 +195,15 @@ jobs:
               '.assets += [{name: $name, size: $size, sha256: $sha256}]' "$manifest" > "$manifest.tmp"
             mv "$manifest.tmp" "$manifest"
           done
+          # 这一版及之前几版的更新说明，软件的更新弹窗按界面语言显示
+          node scripts/changelog.mjs manifest "$TAG" "$manifest"
           cat "$manifest"
 
-          # 对清单原始字节做 Ed25519 签名，以十六进制保存，并用公钥自检一遍
-          openssl pkeyutl -sign -inkey "$key" -rawin -in "$manifest" -out "$work/sig.bin"
-          openssl pkey -in "$key" -pubout -out "$work/pub.pem"
-          openssl pkeyutl -verify -pubin -inkey "$work/pub.pem" -rawin -in "$manifest" -sigfile "$work/sig.bin"
-          od -An -tx1 "$work/sig.bin" | tr -d ' \n' > "$manifest.sig"
-
+          bash scripts/sign-manifest.sh "$manifest"
           gh release upload "$TAG" "$manifest" "$manifest.sig" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: 按 main 上的 CHANGELOG 核对发布页正文
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash scripts/sync-release-notes.sh "${{ github.ref_name }}"

@@ -84,7 +84,7 @@
 
 ## 下载安装
 
-到 [Releases](https://github.com/Richard2091/TranslateAnything/releases/latest) 下载最新版本：
+到 [Releases](https://github.com/Richard2091/TranslateAnything/releases/latest) 下载最新版本（各版本的变化见[更新日志](CHANGELOG.md)）：
 
 | 你的电脑 | 下载 |
 |---|---|

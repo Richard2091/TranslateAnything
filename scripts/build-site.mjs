@@ -1,4 +1,4 @@
-// 组装官网：site/ 的页面和截图 + Logo + 最新版本信息（release.json）→ 输出目录。
+// 组装官网：site/ 的页面和截图 + Logo + 最新版本信息（release.json）+ 更新日志（changelog.json）→ 输出目录。
 // 发布官网的工作流（.github/workflows/pages.yml）和本地预览都用它。
 //
 // 用法：node scripts/build-site.mjs [输出目录，默认 _site] [--serve 端口]
@@ -9,6 +9,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { createServer } from "node:http";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compareVersions, markdownToHtml, readChangelog } from "./changelog.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -56,6 +57,13 @@ const release = {
 };
 if (!release.assets.length) throw new Error(`${release.tag} 里没有安装包`);
 
+// ───────── 更新日志：仓库的 CHANGELOG，只列已发布的版本（写好还没发布的先不出现） ─────────
+const changelog = {
+  versions: readChangelog(root)
+    .filter((e) => compareVersions(e.version, release.version) <= 0)
+    .map(({ version, date, notes }) => ({ version, date, html: Object.fromEntries(Object.entries(notes).map(([lang, md]) => [lang, markdownToHtml(md)])) })),
+};
+
 // ───────── 组装 ─────────
 mkdirSync(out, { recursive: true });
 cpSync(join(root, "site"), out, { recursive: true });
@@ -65,7 +73,8 @@ const shots = [...new Set([...readFileSync(join(root, "site/index.html"), "utf8"
 const missing = SHOT_LANGS.flatMap((lang) => SHOT_THEMES.flatMap((theme) => shots.map((shot) => `site/images/${lang}/${theme}/settings-${shot}.webp`))).filter((p) => !existsSync(join(root, p)));
 if (missing.length) throw new Error(`缺截图，先跑 scripts/screenshots.mjs：\n${missing.join("\n")}`);
 writeFileSync(join(out, "release.json"), JSON.stringify(release, null, 2));
-console.log(`官网已生成到 ${out}：${release.tag}，${release.assets.length} 个安装包，${mirrors.length} 个加速通道`);
+writeFileSync(join(out, "changelog.json"), JSON.stringify(changelog));
+console.log(`官网已生成到 ${out}：${release.tag}，${release.assets.length} 个安装包，${mirrors.length} 个加速通道，更新日志 ${changelog.versions.length} 个版本`);
 
 // ───────── 本地预览 ─────────
 if (serveAt) {

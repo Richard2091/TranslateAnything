@@ -1,0 +1,47 @@
+# 同步更新说明：CHANGELOG.md / CHANGELOG.en.md 改动推到 main 后，把说明同步到最新正式版和尚未发布的草稿：
+# 发布页正文、更新清单 latest.json 里的说明（重新签名），软件的更新弹窗随之更新。官网的更新日志页由 pages.yml 重新生成。
+# 具体做法见 scripts/sync-release-notes.sh；更早的版本不动。
+
+name: 同步更新说明
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "CHANGELOG.md"
+      - "CHANGELOG.en.md"
+      - "scripts/changelog.mjs"
+      - "scripts/sync-release-notes.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 与发布流程里生成清单的那一步错开（release.yml 的 manifest）
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 同步到 GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v7
+
+      - name: 同步
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,isLatest \
+            -q '.[] | select(.isDraft or .isLatest) | .tagName')
+          for tag in $tags; do
+            if ! node scripts/changelog.mjs check "$tag"; then
+              echo "::warning::CHANGELOG 里没有 $tag，跳过"
+              continue
+            fi
+            bash scripts/sync-release-notes.sh "$tag"
+          done

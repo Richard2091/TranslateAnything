@@ -113,14 +113,23 @@ export interface AppVersion {
   mirrors: string[];
 }
 
+/** 一个版本的更新说明（来自仓库的 CHANGELOG） */
+export interface ReleaseNotes {
+  version: string;
+  /** YYYY-MM-DD，可能为空 */
+  date: string;
+  /** 各语言的 Markdown，键为 zh-CN / en */
+  text: Record<string, string>;
+}
+
 export interface UpdateInfo {
   current: string;
   latest: string;
   newer: boolean;
   url: string;
   published_at: string;
-  /** 更新说明（Release 正文，上中文下英文的 Markdown） */
-  notes: string;
+  /** 比当前版本新的各版更新说明，从新到旧 */
+  notes: ReleaseNotes[];
   asset_name: string | null;
   asset_size: number;
   via: string;

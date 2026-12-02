@@ -910,7 +910,8 @@ kbd {
   display: none;
 }
 
-h2 {
+h2,
+.page-title {
   width: fit-content;
   margin: 0 0 12px;
   background: var(--h2);
@@ -923,7 +924,8 @@ h2 {
   line-height: 1.2;
 }
 
-:lang(zh) h2 {
+:lang(zh) h2,
+:lang(zh) .page-title {
   letter-spacing: 0;
 }
 
@@ -1372,6 +1374,103 @@ h3 {
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 14px;
+}
+
+.foot-links {
+  display: flex;
+  gap: 20px;
+}
+
+/* ═════════════════ 更新日志页（changelog.html） ═════════════════ */
+
+.narrow {
+  width: min(860px, 100% - 40px);
+  margin-inline: auto;
+}
+
+.log-page .block {
+  padding-top: 72px;
+}
+
+.log {
+  display: grid;
+  gap: 22px;
+}
+
+.release {
+  padding: 28px 30px;
+  /* 地址带 #v1.2.3 跳过来时别被顶栏挡住 */
+  scroll-margin-top: 96px;
+}
+
+.release-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+}
+
+.release-head h2 {
+  margin: 0;
+  background: none;
+  color: var(--text);
+  font-size: 24px;
+  letter-spacing: 0;
+}
+
+.release-head time {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.release-body {
+  color: var(--text-2);
+  font-size: 15.5px;
+}
+
+.release-body h3 {
+  margin: 22px 0 8px;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.release-body > :first-child {
+  margin-top: 0;
+}
+
+.release-body p {
+  margin: 0 0 10px;
+}
+
+.release-body ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.release-body li + li {
+  margin-top: 6px;
+}
+
+.release-body strong {
+  color: var(--text);
+}
+
+.release-body code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--line);
+  font: 0.88em ui-monospace, Consolas, monospace;
+}
+
+@media (max-width: 640px) {
+  .log-page .block {
+    padding-top: 48px;
+  }
+
+  .release {
+    padding: 22px 20px;
+  }
 }
 
 /* ═════════════════ 模拟桌面 ═════════════════

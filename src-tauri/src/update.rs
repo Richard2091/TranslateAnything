@@ -5,10 +5,13 @@
 //! 官方接口 + 发布时附带的 `latest.json` 清单；清单走固定地址，可经 GitHub 加速镜像转发，
 //! 方便访问 GitHub 困难的地区。默认自动模式：同时试官方和各镜像，选最快的；下载后按 SHA-256 校验。
 //! 启动后稍等片刻检查一次，之后常驻期间每天检查一次；可在设置里关闭自动检查。
+//! 更新说明来自仓库的 CHANGELOG：发布时按语言写进清单（最近几版），Release 正文是上中文、下英文的同一份内容，
+//! 见 `scripts/changelog.mjs`。
 
 use crate::config::{self, Config};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -73,8 +76,8 @@ pub struct UpdateInfo {
     /// Release 页面
     pub url: String,
     pub published_at: String,
-    /// 更新说明（Release 正文，Markdown，上中文下英文）；镜像清单里没有时为空
-    pub notes: String,
+    /// 比当前版本新的各版更新说明，从新到旧。清单带最近几版，官方接口只有最新一版；都没有时为空
+    pub notes: Vec<Notes>,
     /// 本机可用的安装包（安装版为 NSIS 安装程序，便携版为 zip）
     pub asset_name: Option<String>,
     /// 安装包的 GitHub 原始下载地址（走镜像时在前面加镜像前缀）
@@ -86,6 +89,16 @@ pub struct UpdateInfo {
     sha256: Option<String>,
     /// 检查结果来自哪个通道：`github.com` 或镜像域名
     pub via: String,
+}
+
+/// 一个版本的更新说明
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Notes {
+    pub version: String,
+    /// 发布日期 `YYYY-MM-DD`，可能为空
+    pub date: String,
+    /// 各语言的说明（Markdown），键为界面语言 `zh-CN` / `en`
+    pub text: BTreeMap<String, String>,
 }
 
 /// 最近一次检查到的结果
@@ -216,13 +229,13 @@ pub async fn check(app: &AppHandle) -> Result<UpdateInfo, String> {
         match result {
             Ok(mut info) => {
                 grace.get_or_insert_with(|| tokio::time::Instant::now() + CHECK_GRACE);
-                // 更新说明只有官方接口给：同一版本时补到选中的结果上
+                // 更新说明：清单带最近几版，官方接口只有最新一版。同一版本时取条数多的，两边补齐
                 if let Some(b) = &mut best
                     && b.latest == info.latest
                 {
-                    if b.notes.is_empty() {
+                    if info.notes.len() > b.notes.len() {
                         b.notes = info.notes.clone();
-                    } else if info.notes.is_empty() {
+                    } else {
                         info.notes = b.notes.clone();
                     }
                 }
@@ -324,12 +337,17 @@ fn parse_release(v: &Value, current: &str, arch: &str, portable: bool) -> Option
         .iter()
         .find(|a| a.get("name").and_then(Value::as_str).is_some_and(|n| wanted(n, arch, portable)));
     let name = asset.and_then(|a| a.get("name")?.as_str()).map(str::to_string);
+    let newer = is_newer(&latest, current);
+    let published_at = v.get("published_at").and_then(Value::as_str).unwrap_or_default().to_string();
     Some(UpdateInfo {
-        newer: is_newer(&latest, current),
+        newer,
         current: current.to_string(),
         url: release_page(&latest),
-        published_at: v.get("published_at").and_then(Value::as_str).unwrap_or_default().to_string(),
-        notes: v.get("body").and_then(Value::as_str).unwrap_or_default().trim().to_string(),
+        notes: match v.get("body").and_then(Value::as_str) {
+            Some(body) if newer => notes_from_body(body, &latest, published_at.get(..10).unwrap_or_default()),
+            _ => Vec::new(),
+        },
+        published_at,
         asset_url: name.as_deref().map(|n| asset_link(&latest, n)),
         asset_size: asset.and_then(|a| a.get("size")?.as_u64()).unwrap_or(0),
         sha256: asset
@@ -341,7 +359,8 @@ fn parse_release(v: &Value, current: &str, arch: &str, portable: bool) -> Option
     })
 }
 
-/// `latest.json`：`{ "version": "0.3.0", "published_at": "…", "assets": [{ "name", "size", "sha256" }] }`
+/// `latest.json`：`{ "version": "0.3.0", "published_at": "…", "assets": [{ "name", "size", "sha256" }],
+/// "changelog": [{ "version", "date", "notes": { "zh-CN": "…", "en": "…" } }] }`
 fn parse_manifest(v: &Value, current: &str, arch: &str, portable: bool, via: String) -> Option<UpdateInfo> {
     let latest = v.get("version")?.as_str()?.trim_start_matches(['v', 'V']).to_string();
     if parse_version(&latest) == (0, 0, 0) {
@@ -359,7 +378,7 @@ fn parse_manifest(v: &Value, current: &str, arch: &str, portable: bool, via: Str
         current: current.to_string(),
         url: release_page(&latest),
         published_at: v.get("published_at").and_then(Value::as_str).unwrap_or_default().to_string(),
-        notes: v.get("notes").and_then(Value::as_str).unwrap_or_default().trim().to_string(),
+        notes: notes_from_changelog(v, current, &latest),
         asset_url: name.as_deref().map(|n| asset_link(&latest, n)),
         asset_size: asset.and_then(|a| a.get("size")?.as_u64()).unwrap_or(0),
         sha256: asset.and_then(|a| a.get("sha256")?.as_str()).and_then(normalize_sha256),
@@ -372,6 +391,72 @@ fn parse_manifest(v: &Value, current: &str, arch: &str, portable: bool, via: Str
 fn normalize_sha256(s: &str) -> Option<String> {
     let s = s.trim().to_ascii_lowercase();
     (s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())).then_some(s)
+}
+
+/// 清单里的 `changelog`（从新到旧）→ 比当前版本新、不超过最新版的各版说明
+fn notes_from_changelog(v: &Value, current: &str, latest: &str) -> Vec<Notes> {
+    let Some(list) = v.get("changelog").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|e| {
+            let version = e.get("version")?.as_str()?.trim_start_matches(['v', 'V']);
+            if !is_newer(version, current) || is_newer(version, latest) {
+                return None;
+            }
+            let text: BTreeMap<String, String> = e
+                .get("notes")?
+                .as_object()?
+                .iter()
+                .filter_map(|(lang, t)| Some((lang.clone(), t.as_str()?.trim().to_string())))
+                .filter(|(_, t)| !t.is_empty())
+                .collect();
+            let date = e.get("date").and_then(Value::as_str).unwrap_or_default().to_string();
+            (!text.is_empty()).then(|| Notes { version: version.to_string(), date, text })
+        })
+        .collect()
+}
+
+/// Release 正文（上中文、下英文，中间单独一行 `---`）→ 按语言拆开，去掉重复的版本标题和下载说明。
+/// 只有一段时分不出语言，当作中文（界面取不到自己的语言时会退回任意一种）
+fn notes_from_body(body: &str, version: &str, date: &str) -> Vec<Notes> {
+    let mut parts = vec![String::new()];
+    for line in body.lines() {
+        if line.trim() == "---" {
+            parts.push(String::new());
+        } else if let Some(part) = parts.last_mut() {
+            part.push_str(line);
+            part.push('\n');
+        }
+    }
+    let text: BTreeMap<String, String> = ["zh-CN", "en"]
+        .into_iter()
+        .zip(parts.iter().filter(|p| !p.trim().is_empty()))
+        .map(|(lang, part)| (lang.to_string(), strip_release_extras(part, version)))
+        .filter(|(_, t)| !t.is_empty())
+        .collect();
+    if text.is_empty() { Vec::new() } else { vec![Notes { version: version.to_string(), date: date.to_string(), text }] }
+}
+
+/// 去掉含版本号的标题行和"下载说明 / Downloads"一节（对话框里已经有版本号和下载按钮）
+fn strip_release_extras(text: &str, version: &str) -> String {
+    let mut out = Vec::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        let t = line.trim();
+        let hashes = t.bytes().take_while(|&b| b == b'#').count();
+        if (1..=6).contains(&hashes) && t[hashes..].starts_with(char::is_whitespace) {
+            let title = t[hashes..].trim();
+            skipping = title.contains("下载说明") || title.eq_ignore_ascii_case("downloads") || title.eq_ignore_ascii_case("download");
+            if skipping || title.contains(version) {
+                continue;
+            }
+        }
+        if !skipping {
+            out.push(line);
+        }
+    }
+    out.join("\n").trim().to_string()
 }
 
 /// 常驻后台的自动检查：启动后检查一次，之后每天一次；关闭自动检查后只是跳过，不退出循环
@@ -414,12 +499,17 @@ pub enum Link {
 
 pub fn link_url(link: Link) -> String {
     match link {
-        // 官网按界面语言打开（中文以外一律英文）
-        Link::Site => format!("{SITE}?lang={}", if crate::i18n::locale().starts_with("zh") { "zh-CN" } else { "en" }),
+        Link::Site => format!("{SITE}?lang={}", site_lang()),
         Link::Repo => format!("https://github.com/{REPO}"),
         Link::Issues => format!("https://github.com/{REPO}/issues"),
-        Link::Releases => format!("https://github.com/{REPO}/releases"),
+        // 官网的更新日志页（由 CHANGELOG 生成），不跳 GitHub：国内常打不开，页面上也中英混排
+        Link::Releases => format!("{SITE}changelog.html?lang={}", site_lang()),
     }
+}
+
+/// 官网按界面语言打开（中文以外一律英文）
+fn site_lang() -> &'static str {
+    if crate::i18n::locale().starts_with("zh") { "zh-CN" } else { "en" }
 }
 
 /// 安装程序参数（与 tauri-plugin-updater 一致）：`/UPDATE` 直接覆盖安装、不先卸载旧版；
@@ -759,6 +849,47 @@ mod tests {
     }
 
     #[test]
+    fn 清单里的更新说明() {
+        let v = json!({
+            "version": "0.3.2",
+            "assets": [],
+            "changelog": [
+                { "version": "0.3.3", "notes": { "zh-CN": "未发布" } },
+                { "version": "0.3.2", "date": "2026-12-10", "notes": { "zh-CN": "- 新\n", "en": "- New" } },
+                { "version": "0.3.1", "notes": { "zh-CN": "- 旧", "en": "" } },
+                { "version": "0.3.0", "notes": { "zh-CN": "- 更旧" } },
+                { "version": "0.2.9", "notes": { "en": 1 } },
+            ]
+        });
+        let u = parse_manifest(&v, "0.3.0", "x64", false, "x".into()).unwrap();
+        assert_eq!(u.notes.iter().map(|n| n.version.as_str()).collect::<Vec<_>>(), ["0.3.2", "0.3.1"]);
+        assert_eq!(u.notes[0].date, "2026-12-10");
+        assert_eq!(u.notes[0].text["zh-CN"], "- 新");
+        // 空的语言不要
+        assert_eq!(u.notes[1].text.keys().collect::<Vec<_>>(), ["zh-CN"]);
+        // 旧版清单没有 changelog
+        assert!(parse_manifest(&json!({ "version": "0.3.2", "assets": [] }), "0.3.0", "x64", false, "x".into()).unwrap().notes.is_empty());
+    }
+
+    #[test]
+    fn 拆分发布页正文() {
+        let body = "## 随译 Translate Anything v0.3.1\n\n### 新外观\n\n- 改了\n\n### 下载说明\n\n- 选 x64\n\n---\n\n\
+                    ## Translate Anything v0.3.1\n\n### A fresh look\n\n- Changed\n\n### Downloads\n\n- Pick x64\n";
+        let v = json!({ "tag_name": "v0.3.1", "published_at": "2026-12-02T07:13:45Z", "body": body, "assets": [] });
+        let notes = parse_release(&v, "0.3.0", "x64", false).unwrap().notes;
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].date, "2026-12-02");
+        assert_eq!(notes[0].text["zh-CN"], "### 新外观\n\n- 改了");
+        assert_eq!(notes[0].text["en"], "### A fresh look\n\n- Changed");
+        // 只有一段
+        let n = notes_from_body("- 只有中文", "0.3.1", "");
+        assert_eq!(n[0].text.keys().collect::<Vec<_>>(), ["zh-CN"]);
+        assert!(notes_from_body("  \n---\n", "0.3.1", "").is_empty());
+        // 已是最新版不带说明
+        assert!(parse_release(&v, "0.3.1", "x64", false).unwrap().notes.is_empty());
+    }
+
+    #[test]
     fn 镜像前缀() {
         assert_eq!(normalize_mirror(" https://gh-proxy.com ").as_deref(), Some("https://gh-proxy.com/"));
         assert_eq!(normalize_mirror("https://a.b/x/").as_deref(), Some("https://a.b/x/"));
@@ -785,7 +916,7 @@ mod tests {
 
     #[test]
     fn 清单签名() {
-        // 用发布私钥按 release.yml 同样的方式（openssl pkeyutl -sign -rawin）签出的样例
+        // 用发布私钥按 scripts/sign-manifest.sh 同样的方式（openssl pkeyutl -sign -rawin）签出的样例
         let body = br#"{"version":"9.9.9","assets":[]}"#;
         let sig = b"4ed57eec71ebe885bd47ff40aaa3174b9207235461d9a76e5abae5850b7a57facecca81595c7f923f3803e6f2312e0c6306a94444e228faa14c99ce99bd9030b
 ";

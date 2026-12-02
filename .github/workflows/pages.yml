@@ -14,6 +14,10 @@ on:
       - "site/**"
       - "scripts/build-site.mjs"
       - "design/logo/icon.svg"
+      # 更新日志页
+      - "CHANGELOG.md"
+      - "CHANGELOG.en.md"
+      - "scripts/changelog.mjs"
       # 下载通道（镜像列表）取自软件内的更新通道
       - "src-tauri/src/update.rs"
       - ".github/workflows/pages.yml"

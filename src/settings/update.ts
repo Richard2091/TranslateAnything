@@ -1,6 +1,6 @@
 // 新版本对话框：版本信息、更新说明，下载进度与"立即更新 / 跳过 / 稍后"都在对话框里
 import { invoke } from "@tauri-apps/api/core";
-import { S, cfg, refresh, saveConfig, type UpdateInfo } from "./state";
+import { S, cfg, refresh, saveConfig, type ReleaseNotes, type UpdateInfo } from "./state";
 import { fmtDate, isZh, t } from "../i18n";
 import { errText, fileSize, h, openDialog, toast, type DialogHandle } from "./ui";
 
@@ -99,7 +99,7 @@ function content(info: UpdateInfo): [string, HTMLElement, HTMLElement[]] {
   const date = info.published_at ? fmtDate(new Date(info.published_at)) : "";
   const meta = [`v${info.current} → v${info.latest}`, date, info.asset_size ? fileSize(info.asset_size) : ""].filter(Boolean).join(" · ");
 
-  const notes = pickNotes(info.notes, info.latest);
+  const notes = notesView(info.notes);
   const pageLink = h("button", { type: "button", class: "link", onclick: () => void invoke("update_open_page").catch((e) => toast(errText(e), true)) }, t("general.update.viewPage"));
 
   bar = h("div", { class: "update-bar-fill", style: `width:${u.progress}%` });
@@ -108,7 +108,7 @@ function content(info: UpdateInfo): [string, HTMLElement, HTMLElement[]] {
     "div",
     { class: "update-dialog" },
     h("div", { class: "update-meta" }, h("span", { class: "muted" }, meta), pageLink),
-    notes ? markdown(notes) : h("div", { class: "update-notes muted" }, t("general.update.noNotes")),
+    notes ?? h("div", { class: "update-notes muted" }, t("general.update.noNotes")),
     u.installing &&
       h(
         "div",
@@ -143,29 +143,29 @@ function content(info: UpdateInfo): [string, HTMLElement, HTMLElement[]] {
 }
 
 /**
- * 从 Release 正文里取当前界面语言那一半（上中文、下英文，用单独一行 `---` 分隔），
- * 去掉重复的版本标题和下载说明
+ * 更新说明：每版取界面语言的那份（没有就退回另一种）。
+ * 跨了几个版本时逐版列出、各带版本号；只有一版时不再重复版本号（标题里已有）
  */
-function pickNotes(raw: string, version: string): string {
-  if (!raw.trim()) return "";
-  const parts = raw.split(/^\s*---\s*$/m).map((s) => s.trim()).filter(Boolean);
-  const text = (isZh() ? parts[0] : parts[1] ?? parts[0]) ?? "";
-  const out: string[] = [];
-  let skipping = false;
-  for (const line of text.split(/\r?\n/)) {
-    const m = /^(#{1,6})\s+(.*)$/.exec(line.trim());
-    if (m) {
-      skipping = /下载说明|^downloads?$/i.test(m[2].trim());
-      if (skipping || m[2].includes(version)) continue;
+function notesView(notes: ReleaseNotes[]): HTMLElement | null {
+  const lang = isZh() ? "zh-CN" : "en";
+  const list = notes
+    .map((n) => ({ ...n, md: n.text[lang] ?? n.text.en ?? Object.values(n.text)[0] ?? "" }))
+    .filter((n) => n.md.trim());
+  if (!list.length) return null;
+  const box = h("div", { class: "update-notes" });
+  for (const n of list) {
+    if (list.length > 1) {
+      // 日期按本地时区解析，免得差一天
+      const date = n.date ? fmtDate(new Date(`${n.date}T00:00:00`)) : "";
+      box.append(h("div", { class: "update-version" }, h("strong", {}, `v${n.version}`), date ? h("span", { class: "muted" }, date) : null));
     }
-    if (!skipping) out.push(line);
+    markdown(box, n.md);
   }
-  return out.join("\n").trim();
+  return box;
 }
 
 /** 极简 Markdown：标题、列表、段落、**粗体**、`代码`。只建文本节点，不插入 HTML */
-function markdown(text: string): HTMLElement {
-  const box = h("div", { class: "update-notes" });
+function markdown(box: HTMLElement, text: string) {
   let list: HTMLUListElement | null = null;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -188,7 +188,6 @@ function markdown(text: string): HTMLElement {
     list = null;
     box.append(h("p", {}, ...inline(line)));
   }
-  return box;
 }
 
 function inline(s: string): (Node | string)[] {
