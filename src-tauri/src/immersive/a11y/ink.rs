@@ -19,9 +19,13 @@ pub struct Placed {
     pub block: Block,
     /// 控件范围，鼠标悬停检测用
     pub elem: IRect,
-    /// 译文放不下时可以左右扩展到的范围（不越过同一行里的图标、快捷键）
+    /// 译文放不下时可以左右扩展到的范围（不越过同一行里的图标、快捷键；
+    /// 控件刚好包住单行文字时可以伸到控件外同样底色的空白里）
     pub room_x: f32,
     pub room_w: f32,
+    /// 纵向能扩展到的范围：按钮、标签页比单行文字高出一截时，放不下的长译文可以占满控件高度换成两行
+    pub room_y: f32,
+    pub room_h: f32,
     /// 给大模型的提示：按钮一类的控件（短词按界面操作来译）
     pub role: Option<&'static str>,
 }
@@ -36,6 +40,10 @@ const INK: u32 = 60;
 const MAX_SCORE: f32 = 0.5;
 /// 估出的字号小于它（物理像素）多半是圆角、噪点，不是文字
 const MIN_EM: f32 = 7.0;
+/// 与底色的差不超过它算"同样的底"（译文伸到控件外的空白里时用）
+const SAME: u32 = 30;
+/// 单行译文最多伸到控件外多远（em）
+const ROOM_EM: f32 = 12.0;
 
 fn dist(a: Rgb, b: Rgb) -> u32 {
     (0..3).map(|i| (a[i] as i32 - b[i] as i32).unsigned_abs()).sum()
@@ -175,7 +183,7 @@ fn glyphs(runs: &[Run], role: Role) -> Vec<bool> {
         _ => return out,
     };
     // 图标常由几块组成（剪刀的两片、虚线框的点）：一头紧挨着（空隙不超过 2 像素）的几段合起来看
-    let cluster = |range: std::ops::Range<usize>| -> bool {
+    let cluster = |range: std::ops::Range<usize>, factor: f32| -> bool {
         if range.is_empty() || range.len() >= n {
             return false;
         }
@@ -186,12 +194,27 @@ fn glyphs(runs: &[Run], role: Role) -> Vec<bool> {
     };
     let gap = |k: usize| runs[k + 1].x0 - runs[k].x1;
     let lead = (0..n - 1).find(|&k| gap(k) > 2).map_or(n, |k| k + 1).min(12);
-    if cluster(0..lead) {
+    if cluster(0..lead, factor) {
         out[..lead].fill(true);
+    } else if factor < 1.0 {
+        // 勾选框、单选圆圈前面还有别的墨：控件范围往左多包了一截，压到了前一个控件的字（ToDesk 的单选框）。
+        // 再往后看一两段：明显比字高的方块就是圆圈，它和它前面的都不是本控件的文字
+        let mut start = lead;
+        for _ in 0..2 {
+            if start >= n {
+                break;
+            }
+            let end = (start..n - 1).find(|&k| gap(k) > 2).map_or(n, |k| k + 1);
+            if cluster(start..end, 1.15) {
+                out[..end].fill(true);
+                break;
+            }
+            start = end;
+        }
     }
     if factor > 1.0 {
         let tail = (0..n - 1).rev().find(|&k| gap(k) > 2).map_or(0, |k| k + 1).max(n.saturating_sub(12));
-        if !out[tail] && cluster(tail..n) {
+        if !out[tail] && cluster(tail..n, factor) {
             out[tail..].fill(true);
         }
     }
@@ -369,6 +392,36 @@ pub fn place(image: &RgbaImage, elem: IRect, role: Role, text: &str) -> Option<P
         if lefts as f32 > em && (centers as f32) < em * 0.5 { "center" } else { "left" }
     };
 
+    // 扩展范围（图像坐标）。控件范围刚好包住文字时（ToDesk 等界面的文字标签就是这样），
+    // 单行译文更长可以伸到控件外与底色相同、没有别的墨的空白里，不必挤成两行被截掉
+    let (mut room0, mut room1) = (r.x + pick.room.0, r.x + pick.room.1);
+    if lines == 1 {
+        let rows = (cover.y, cover.bottom());
+        let limit = (em * ROOM_EM) as i32;
+        let gap = (em * 0.4).max(3.0) as i32;
+        // 只有文字顶到控件边上（控件范围就是文字范围）才往外伸；按钮这类四周留白、带边框的不伸出边框。
+        // 墨迹贴着边时，外面紧挨着的几列多半是最后一个字被切掉的笔画
+        let near = (em * 0.6) as i32;
+        let lead = |touch: bool| if touch { (em * 0.4).max(2.0) as i32 } else { 0 };
+        if pick.room.1 >= w as i32 && u.x1 + near >= w as i32 {
+            room1 += free_run(image, rows, room1, 1, bg, limit, gap, lead(u.x1 + 2 >= w as i32));
+        }
+        if align == "center" && pick.room.0 <= 0 && u.x0 <= near {
+            room0 -= free_run(image, rows, room0 - 1, -1, bg, limit, gap, lead(u.x0 <= 1));
+        }
+    }
+
+    // 纵向：只给按钮、标签页（整块都是按钮面），列表项等可能还有别的行内容；留出边框
+    let tall = lines == 1
+        && matches!(role, Role::Button | Role::SplitButton | Role::TabItem)
+        && h as f32 >= (y1 - y0) * 1.6;
+    let (ry0, ry1) = if tall {
+        let inset = (em * 0.2).max(2.0);
+        (inset.min(y0), (h as f32 - inset).max(y1))
+    } else {
+        (y0, y1)
+    };
+
     let (ox, oy) = (r.x as f32, r.y as f32);
     Some(Placed {
         block: Block {
@@ -390,14 +443,42 @@ pub fn place(image: &RgbaImage, elem: IRect, role: Role, text: &str) -> Option<P
             heading: false,
         },
         elem: r,
-        room_x: ox + pick.room.0 as f32,
-        room_w: (pick.room.1 - pick.room.0) as f32,
+        room_x: room0 as f32,
+        room_w: (room1 - room0) as f32,
+        room_y: oy + ry0,
+        room_h: ry1 - ry0,
         role: matches!(
             role,
             Role::Button | Role::SplitButton | Role::MenuItem | Role::TabItem | Role::CheckBox | Role::RadioButton | Role::Hyperlink
         )
         .then_some("btn"),
     })
+}
+
+/// 从第 `x` 列起朝 `dir`（1 向右、-1 向左）数，有多少列在 `rows` 这几行里都是底色 `bg`。
+/// 开头最多 `lead` 列有墨也算进去：控件范围常常刚好切在最后一个字的笔画上，那是文字自己的边。
+/// 数到 `limit` 为止；碰到别的墨或窗口边时少算 `gap` 列，译文不贴着别的东西
+#[allow(clippy::too_many_arguments)]
+fn free_run(image: &RgbaImage, rows: (i32, i32), x: i32, dir: i32, bg: Rgb, limit: i32, gap: i32, lead: i32) -> i32 {
+    let (y0, y1) = (rows.0.max(0), rows.1.min(image.height() as i32));
+    if y0 >= y1 {
+        return 0;
+    }
+    let blocked = |cx: i32| cx < 0 || cx >= image.width() as i32 || (y0..y1).any(|y| dist(pixel(image, cx, y), bg) > SAME);
+    let mut tail = 0;
+    while tail < lead && blocked(x + tail * dir) {
+        tail += 1;
+    }
+    let mut n = 0;
+    let mut cx = x + tail * dir;
+    while n < limit {
+        if blocked(cx) {
+            return tail + (n - gap).max(0);
+        }
+        n += 1;
+        cx += dir;
+    }
+    tail + n
 }
 
 /// 有墨的行带 [top, bot)；很矮、紧贴着别的带的（i 的点、重音符号）并进去
@@ -664,6 +745,19 @@ mod tests {
     }
 
     #[test]
+    fn 单选圆圈前压着别的字时圆圈也不盖() {
+        // 控件范围往左多包了一截，压到前一个控件最后一个字的尾巴；隔 20px 是比字高的圆圈，再隔 12px 是文字
+        let mut img = canvas(260, 40);
+        fill(&mut img, 0, 12, 12, 14, DARK);
+        fill(&mut img, 32, 8, 22, 22, DARK);
+        fill(&mut img, 36, 12, 14, 14, WHITE);
+        let end = fake_text(&mut img, 66, 12, &[7], 6, 11, 4);
+        let p = place(&img, IRect { x: 0, y: 4, w: 200, h: 30 }, Role::RadioButton, "Custom place").unwrap();
+        assert!(p.block.x >= 54.0, "色块不能盖住圆圈：{:?}", p.block);
+        assert!((p.block.x + p.block.w - end as f32).abs() <= 3.0, "{:?}", p.block);
+    }
+
+    #[test]
     fn 几块拼成的图标不盖() {
         // 功能区"剪切"：剪刀图标由两片组成（隔 1 像素），比文字高；隔 7 像素是两个汉字
         let mut img = canvas(120, 30);
@@ -701,6 +795,11 @@ mod tests {
         let p = place(&img, IRect { x: 10, y: 10, w: 120, h: 30 }, Role::Button, "Cancel").unwrap();
         assert_eq!(p.block.align, "center");
         assert!(p.block.x > 40.0 && p.block.x + p.block.w < 100.0, "{:?}", p.block);
+        // 按钮的文字范围不伸出边框
+        assert!(p.room_x >= 10.0 && p.room_x + p.room_w <= 130.0, "{} {}", p.room_x, p.room_w);
+        // 按钮比一行字高一截：放不下时可以用满按钮高度（留出边框）
+        assert!(p.room_y > 10.0 && p.room_y <= p.block.y, "{}", p.room_y);
+        assert!(p.room_y + p.room_h < 40.0 && p.room_h > p.block.h, "{}", p.room_h);
     }
 
     #[test]
@@ -715,6 +814,38 @@ mod tests {
         let p = place(&img, IRect { x: 5, y: 4, w: 280, h: 60 }, Role::Text, text).unwrap();
         assert_eq!(p.block.lines, 3, "{:?}", p.block);
         assert!((p.block.pitch - 18.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn 控件刚好包住文字时译文可伸到旁边的空白() {
+        // 侧栏标签：控件范围刚好包住 "Settings"，右边是同样底色的空白，再往右有个红点
+        let mut img = RgbaImage::from_pixel(300, 40, Rgba([240, 243, 248, 255]));
+        // 像笔画的假字母：一竖加一小横，每个 7px 宽
+        let letters = |img: &mut RgbaImage, x: i32, n: i32| {
+            for i in 0..n {
+                fill(img, x + i * 7, 14, 2, 11, DARK);
+                fill(img, x + i * 7 + 2, 19, 3, 1, DARK);
+            }
+        };
+        letters(&mut img, 20, 8);
+        fill(&mut img, 150, 17, 6, 6, Rgba([230, 60, 60, 255]));
+        let elem = IRect { x: 19, y: 10, w: 56, h: 20 };
+        let p = place(&img, elem, Role::Text, "Settings").unwrap();
+        assert_eq!(p.block.lines, 1);
+        assert!(p.room_x <= 20.0, "{}", p.room_x);
+        let right = p.room_x + p.room_w;
+        assert!(right > 120.0, "应伸到控件外：{right}");
+        assert!(right <= 150.0 - 3.0, "不能碰到红点：{right}");
+
+        // 控件范围切在最后一个字母的笔画上：那是文字自己的边，照样能伸出去
+        let cut = IRect { x: 19, y: 10, w: 52, h: 20 };
+        let p = place(&img, cut, Role::Text, "Settings").unwrap();
+        assert!(p.room_x + p.room_w > 120.0, "{}", p.room_x + p.room_w);
+
+        // 右边紧挨着别的字：伸不出去
+        letters(&mut img, 80, 3);
+        let p = place(&img, elem, Role::Text, "Settings").unwrap();
+        assert!(p.room_x + p.room_w <= 80.0, "{}", p.room_x + p.room_w);
     }
 
     #[test]

@@ -167,7 +167,7 @@ export function renderImmersive(root: HTMLElement) {
       h("button", { class: "btn ghost sm", onclick: () => appDialog(blankTarget(), null) }, icon("plus"), t("immersive.addManually")),
     ),
     list,
-    h("p", { class: "desc", style: "margin:8px 2px 0" }, t("immersive.footnote")),
+    h("p", { class: "desc", style: "margin:8px 2px 0" }, t(S.view.paste_channel ? "immersive.footnote" : "immersive.footnoteCdp")),
   );
 }
 
@@ -320,7 +320,7 @@ function appForm(d: ImmersiveTarget, isNew: boolean) {
           if (p) {
             exe.value = p;
             if (!name.value.trim()) name.value = await invoke<string>("app_name", { exe: p });
-            if (isNew) pickChannel((await invoke<AppKind | null>("immersive_detect_kind", { exe: p })) ? "cdp" : "a11y");
+            if (isNew && S.view.paste_channel) pickChannel((await invoke<AppKind | null>("immersive_detect_kind", { exe: p })) ? "cdp" : "a11y");
           }
         } catch (e) {
           toast(errText(e), true);
@@ -385,11 +385,13 @@ function appForm(d: ImmersiveTarget, isNew: boolean) {
       },
     );
   channelBox.append(channelPicker());
+  // 贴译文暂不开放时不让选接管方式（已经是贴译文的旧配置照常显示，好改回来）
+  const choosable = S.view.paste_channel || channel === "a11y";
   const form = h(
     "div",
     { class: "form-grid" },
-    field(t("immersive.form.channel"), channelBox, "wide"),
-    hint,
+    choosable ? field(t("immersive.form.channel"), channelBox, "wide") : null,
+    choosable ? hint : null,
     field(t("immersive.form.name"), name),
     portField,
     exeField,

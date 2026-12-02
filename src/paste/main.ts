@@ -12,9 +12,11 @@ interface Block extends FitBlock {
   bg: string;
   fg: string;
   source: string;
-  /** 译文放不下时可以左右扩展到的范围 */
+  /** 译文放不下时可以左右、上下扩展到的范围 */
   room_x: number;
   room_w: number;
+  room_y: number;
+  room_h: number;
 }
 
 interface Payload {
@@ -35,20 +37,35 @@ let revealed = new Map<string, number>();
 const keyOf = (b: Block) => `${Math.round(b.x / 8)}|${Math.round(b.y / 8)}|${b.text}`;
 
 /**
- * 译文比原文长、放不下时：先在控件范围内把色块加宽（居中的向两边、左对齐的向右）——
- * 单行的加到刚好放下，多行的（功能区大按钮下的两行字）直接用满控件宽度；还放不下再交给 fitText 缩小字号
+ * 译文比原文长、放不下时：先在可扩展范围内把色块加宽（居中的向两边、左对齐的向右）——
+ * 单行的加到刚好放下，多行的（功能区大按钮下的两行字）直接用满宽度；
+ * 单行加宽后还放不下、控件又比一行字高（按钮）时，占满控件高度换成两行；还放不下再交给 fitText 缩小字号。
+ * 返回排好的块，以及是否用了控件高度（要垂直居中）
  */
-function widen(el: HTMLElement, b: Block): Block {
-  if (b.room_w <= b.w) return b;
+function widen(el: HTMLElement, b: Block): [Block, boolean] {
+  if (b.room_w <= b.w && b.room_h <= b.h) return [b, false];
   el.style.width = "max-content";
   el.style.fontSize = `${css(b.font)}px`;
   const natural = el.getBoundingClientRect().width * window.devicePixelRatio + 4;
-  if (natural <= b.w) return b;
-  const w = b.lines === 1 ? Math.min(natural, b.room_w) : b.room_w;
-  const roomRight = b.room_x + b.room_w;
-  const ideal = b.align === "center" ? b.x + b.w / 2 - w / 2 : b.x;
-  const x = Math.max(b.room_x, Math.min(ideal, roomRight - w));
-  return { ...b, x, w };
+  if (natural <= b.w) return [b, false];
+  let out = b;
+  if (b.room_w > b.w) {
+    const w = b.lines === 1 ? Math.min(natural, b.room_w) : b.room_w;
+    const roomRight = b.room_x + b.room_w;
+    const ideal = b.align === "center" ? b.x + b.w / 2 - w / 2 : b.x;
+    const x = Math.max(b.room_x, Math.min(ideal, roomRight - w));
+    out = { ...b, x, w };
+  }
+  if (b.lines === 1 && natural > out.w && b.room_h > b.h) return [{ ...out, y: b.room_y, h: b.room_h }, true];
+  return [out, false];
+}
+
+/** 用了控件高度的块：几行译文在块里垂直居中 */
+function centerVertically(el: HTMLElement) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const pad = (el.clientHeight - range.getBoundingClientRect().height) / 2;
+  if (pad > 0) el.style.paddingTop = `${pad}px`;
 }
 
 function render(p: Payload | null) {
@@ -89,9 +106,10 @@ function render(p: Payload | null) {
   blocksEl.replaceChildren(frag);
   // 先挂进页面才能量尺寸
   for (const [el, raw] of placed) {
-    const b = widen(el, raw);
+    const [b, tall] = widen(el, raw);
     Object.assign(el.style, { left: px(b.x), top: px(b.y), width: px(b.w), height: px(b.h) });
     fitText(el, b, fitCache);
+    if (tall) centerVertically(el);
   }
 }
 

@@ -207,6 +207,14 @@ pub mod a11y {
         false
     }
 
+    pub fn last_input() -> Option<u32> {
+        None
+    }
+
+    pub fn foreground() -> isize {
+        0
+    }
+
     pub fn overlay_handle(_win: &tauri::WebviewWindow) -> Option<isize> {
         None
     }

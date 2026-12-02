@@ -98,6 +98,8 @@ pub struct SettingsView {
     db_custom: bool,
     /// 当前目标语言的内置术语表
     builtin_glossary: BTreeMap<String, String>,
+    /// 沉浸模式的贴译文通道是否开放（暂不开放时界面不出现，见 `immersive::a11y::available`）
+    paste_channel: bool,
 }
 
 #[tauri::command]
@@ -112,6 +114,7 @@ pub fn settings_get() -> Result<SettingsView, String> {
         config_path: config_path.map(|p| p.display().to_string()).unwrap_or_default(),
         db_path: store::db_path().map(|p| p.display().to_string()).unwrap_or_default(),
         db_size: store::db_size(),
+        paste_channel: crate::immersive::a11y::available(),
     })
 }
 

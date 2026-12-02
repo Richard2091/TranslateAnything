@@ -340,8 +340,15 @@ fn is_identifier(s: &str) -> bool {
         return false;
     }
     if has_cjk(s) {
-        // 中日文整句没有空格，只拦明显的路径分隔/括号符号
-        return s.chars().any(|c| matches!(c, '/' | '\\' | '@' | '#' | '=' | '<' | '>' | '{' | '}' | '[' | ']' | '$' | '|'));
+        // 中日文整句没有空格，只拦明显的路径分隔/括号符号。
+        // 两边都是汉字的斜杠是"或"（镜像屏/扩展屏、开/关），不是路径
+        let chars: Vec<char> = s.chars().collect();
+        let between_cjk = |i: usize| i > 0 && i + 1 < chars.len() && is_cjk_char(chars[i - 1]) && is_cjk_char(chars[i + 1]);
+        return chars.iter().enumerate().any(|(i, &c)| match c {
+            '/' => !between_cjk(i),
+            '\\' | '@' | '#' | '=' | '<' | '>' | '{' | '}' | '[' | ']' | '$' | '|' => true,
+            _ => false,
+        });
     }
     // 含明显代码/路径符号（不含句末标点）
     if s.chars().any(|c| matches!(c, '/' | '\\' | '_' | '@' | '#' | '=' | '<' | '>' | '{' | '}' | '[' | ']' | '$' | '|')) {
@@ -621,6 +628,9 @@ mod tests {
         assert_eq!(classify(&cfg, "camelCaseVar", &ctx("zh-CN")), Decision::Keep(Reason::Identifier));
         assert_eq!(classify(&cfg, "snake_case_id", &ctx("zh-CN")), Decision::Keep(Reason::Identifier));
         assert_eq!(classify(&cfg, "Close", &ctx("zh-CN")), Decision::Translate);
+        // 两边都是汉字的斜杠是"或"，照常翻译；路径里的斜杠仍然拦
+        assert_eq!(classify(&cfg, "镜像屏/扩展屏", &ctx("en")), Decision::Translate);
+        assert_eq!(classify(&cfg, "设置/config", &ctx("en")), Decision::Keep(Reason::Identifier));
     }
 
     #[test]

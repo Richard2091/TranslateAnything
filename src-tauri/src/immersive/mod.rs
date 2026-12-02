@@ -154,7 +154,9 @@ pub fn reload(app: &AppHandle) {
         let mut runners = state.runners.lock().unwrap();
         let mut old: HashMap<String, Runner> = runners.drain(..).map(|r| (r.cfg.key(), r)).collect();
         for t in &cfg.immersive.targets {
-            let active = cfg.immersive.enabled && t.enabled;
+            // 贴译文暂不开放（见 `a11y::available`）：配置里有也不接管
+            let paused = matches!(t.channel, Channel::A11y) && !a11y::available();
+            let active = cfg.immersive.enabled && t.enabled && !paused;
             let key = json!({ "t": t, "lang": cfg.target_lang, "active": active }).to_string();
             let mut show = true;
             if let Some(r) = old.remove(&t.key()) {
@@ -166,6 +168,7 @@ pub fn reload(app: &AppHandle) {
                 let _ = r.stop.send(true);
             }
             let (st, msg) = match (cfg.immersive.enabled, t.enabled) {
+                _ if paused => (State::Unavailable, t!("status.a11y_paused")),
                 (false, _) => (State::Off, t!("status.off")),
                 (true, false) => (State::Disabled, t!("status.disabled")),
                 _ => (State::NotRunning, t!("status.checking")),

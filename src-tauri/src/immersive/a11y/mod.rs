@@ -5,12 +5,14 @@
 //! - 找出该程序的进程和它的可见窗口，每个窗口配一个透明、鼠标穿透、不抢焦点的覆盖层（`paste.html`），
 //!   在 Z 序上紧贴目标窗口之上：别的窗口盖住目标时，也一并盖住译文。
 //! - 订阅系统事件（窗口移动、显隐、界面文字和结构变化），只在有变化时重新读取，连续的事件合并成一轮；
-//!   空闲时不轮询无障碍树。
+//!   空闲时不轮询无障碍树。有些程序换页时不发事件（如 Sciter 界面），所以用户点击、按键之后
+//!   还会截图和上次读取时的画面比一比（[`diff`]），换了内容就重读。
 //! - 读到的元素先由 [`pick`] 挑出界面文字，再由 [`ink`] 在窗口画面里找到文字实际所在的位置、字号和颜色，
 //!   交给统一的过滤、术语表、译文库、引擎链翻译。
 //!
 //! 坐标一律是物理像素；覆盖层与目标窗口的外框（含系统留的透明缩放边）重合，版面坐标相对外框左上角。
 
+mod diff;
 mod ink;
 mod pick;
 
@@ -27,6 +29,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{broadcast, mpsc, watch};
+
+/// 贴译文通道是否开放。效果还不理想，暂不对用户开放（2026-12-02 用户决定，代码保留在主分支）：
+/// 发布版不启用、设置界面不出现；开发版（debug 构建）或设了环境变量 `TA_EXPERIMENTAL_A11Y=1` 时才启用
+pub fn available() -> bool {
+    cfg!(debug_assertions) || std::env::var("TA_EXPERIMENTAL_A11Y").is_ok_and(|v| v == "1")
+}
 
 // ───────────────────────── 平台层交换的数据 ─────────────────────────
 
@@ -157,9 +165,11 @@ struct PasteBlock {
     #[serde(flatten)]
     block: Block,
     text: String,
-    /// 译文放不下时可以向左右扩展到的范围（物理像素，相对窗口外框）
+    /// 译文放不下时可以向左右、上下扩展到的范围（物理像素，相对窗口外框）
     room_x: f32,
     room_w: f32,
+    room_y: f32,
+    room_h: f32,
 }
 
 impl PartialEq for PasteBlock {
@@ -168,7 +178,7 @@ impl PartialEq for PasteBlock {
             && self.block.source == o.block.source
             && (self.block.x, self.block.y, self.block.w, self.block.h) == (o.block.x, o.block.y, o.block.w, o.block.h)
             && (self.block.bg == o.block.bg && self.block.fg == o.block.fg)
-            && (self.room_x, self.room_w) == (o.room_x, o.room_w)
+            && (self.room_x, self.room_w, self.room_y, self.room_h) == (o.room_x, o.room_w, o.room_y, o.room_h)
     }
 }
 
@@ -278,9 +288,12 @@ const NEW_WINDOW_DELAY: Duration = Duration::from_millis(120);
 const RESIZE_SETTLE: Duration = Duration::from_millis(150);
 /// 窗口列表变化后合并这么久再重列
 const RESCAN_DELAY: Duration = Duration::from_millis(40);
-/// 鼠标悬停检测（按钮悬停时底色会变，译文色块要跟着重新取色）
+/// 鼠标与输入检测：悬停时按钮底色会变，译文色块要跟着重新取色；点击、按键后界面可能换了内容
 const HOVER_TICK: Duration = Duration::from_millis(120);
 const HOVER_DELAY: Duration = Duration::from_millis(90);
+/// 点击、按键后等这么久核对画面，再过一阵复查一次（点了之后才异步加载出来的内容）
+const INPUT_SETTLE: Duration = Duration::from_millis(200);
+const INPUT_FOLLOWUP: Duration = Duration::from_millis(1000);
 /// 读取失败后的重试：间隔逐次加长，最多几次
 const RETRY_READ: Duration = Duration::from_millis(400);
 const MAX_RETRIES: u32 = 4;
@@ -290,11 +303,15 @@ const RETRY_AFTER: Duration = Duration::from_secs(3);
 const CACHE_LIMIT: usize = 6000;
 const SPARE: usize = 1;
 
-/// 要做的读取：只重新截图取色，还是连同无障碍树一起重读
+/// 要做的读取，后者包含前者。只核对和重新取色时，画面跟上次读树时比换了内容，也会升级成重读
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Need {
     None,
+    /// 只截图核对画面有没有换内容
+    Check,
+    /// 重新截图取色（悬停底色变了），沿用读到的文字
     Repaint,
+    /// 连同无障碍树一起重读
     Full,
 }
 
@@ -307,6 +324,11 @@ struct Win {
     placed: Vec<ink::Placed>,
     /// 排版时窗口的外框；尺寸与当前不同时版面作废
     origin: IRect,
+    /// 上次读无障碍树时的画面指纹，以及当时鼠标悬停的控件（比较画面时不算它的悬停底色）
+    base: Option<Arc<diff::Print>>,
+    base_hover: Option<IRect>,
+    /// 点击、按键后的复查时刻
+    followup: Option<Instant>,
     need: Need,
     due: Option<Instant>,
     /// 这一轮第一次收到变化的时刻（合并事件时用来封顶）
@@ -317,6 +339,9 @@ struct Win {
     hover: Option<usize>,
     /// 连续读取失败的次数
     failures: u32,
+    /// 上次采用的版面里大部分文字都在画面上找到了；以及之后连续"读到的文字大半对不上画面"的次数
+    fit: bool,
+    misfits: u32,
     sent: Option<PastePayload>,
 }
 
@@ -328,6 +353,9 @@ impl Win {
             cands: None,
             placed: Vec::new(),
             origin: IRect::default(),
+            base: None,
+            base_hover: None,
+            followup: None,
             need: Need::Full,
             due: Some(Instant::now()),
             first: None,
@@ -335,6 +363,8 @@ impl Win {
             moving: false,
             hover: None,
             failures: 0,
+            fit: false,
+            misfits: 0,
             sent: None,
         }
     }
@@ -351,6 +381,39 @@ impl Win {
     fn layout_valid(&self) -> bool {
         self.origin.w == self.info.rect.w && self.origin.h == self.info.rect.h && !self.placed.is_empty()
     }
+
+    /// 屏幕坐标 (x, y) 落在哪个已排好的元素上
+    fn hit(&self, x: i32, y: i32) -> Option<usize> {
+        if !self.info.rect.contains(x, y) || !self.layout_valid() {
+            return None;
+        }
+        let (rx, ry) = (x - self.info.rect.x, y - self.info.rect.y);
+        self.placed.iter().position(|p| p.elem.contains(rx, ry))
+    }
+
+    /// 交给读取任务的：沿用的文字、比较画面用的基准，以及比较时不算的悬停范围
+    fn prev(&self) -> Prev {
+        let hover = self.hover.and_then(|i| self.placed.get(i)).map(|p| p.elem);
+        Prev {
+            cands: self.cands.clone(),
+            base: self.base.clone(),
+            blocks: self
+                .placed
+                .iter()
+                .map(|p| IRect { x: p.block.x as i32, y: p.block.y as i32, w: p.block.w.ceil() as i32, h: p.block.h.ceil() as i32 })
+                .collect(),
+            ignore: hover.into_iter().chain(self.base_hover).collect(),
+        }
+    }
+}
+
+/// 上次读取留下的：沿用的文字、当时的画面指纹、原来贴译文的位置，以及比较画面时不算的范围
+#[derive(Default)]
+struct Prev {
+    cands: Option<Arc<Vec<pick::Cand>>>,
+    base: Option<Arc<diff::Print>>,
+    blocks: Vec<IRect>,
+    ignore: Vec<IRect>,
 }
 
 /// 翻译相关的共享状态
@@ -362,20 +425,50 @@ struct Shared {
     failed_at: Option<Instant>,
 }
 
-/// 一次读取的版面：界面文字、排好的块、当时的窗口外框
-type Layout = (Arc<Vec<pick::Cand>>, Vec<ink::Placed>, IRect);
+/// 一次读取的版面：界面文字、排好的块、当时的窗口外框；重读了无障碍树时还有当时的画面指纹
+struct Layout {
+    cands: Arc<Vec<pick::Cand>>,
+    placed: Vec<ink::Placed>,
+    origin: IRect,
+    print: Option<Arc<diff::Print>>,
+}
 
-/// 一次读取的结果
+/// 读到的文字大部分都在画面上找到了位置
+fn fits(l: &Layout) -> bool {
+    l.placed.len() * 2 >= l.cands.len()
+}
+
+/// 一次读取的结果；`Ok(None)` 表示只核对、画面没换内容，版面照旧
 struct Analysis {
     handle: isize,
-    result: Result<Layout, String>,
+    result: Result<Option<Layout>, String>,
 }
 
 /// 读取一个窗口：无障碍树（可沿用上次的）+ 截图 → 版面。会调系统接口，放在阻塞线程里跑。
-/// 文字的位置按相对窗口外框存，窗口移动后重新取色时仍可沿用
-fn analyze(handle: isize, need: Need, prev: Option<Arc<Vec<pick::Cand>>>) -> Result<Layout, String> {
+/// 文字的位置按相对窗口外框存，窗口移动后重新取色时仍可沿用。
+/// 只核对、只取色时先截图跟上次读树时的画面比，换了内容（程序换页却没发事件）就升级成重读
+fn analyze(handle: isize, need: Need, prev: Prev) -> Result<Option<Layout>, String> {
+    let mut need = need;
+    let mut shot = None;
+    if need < Need::Full {
+        match (&prev.cands, &prev.base) {
+            (Some(_), Some(base)) => {
+                let (image, origin) = sys::print_window(handle)?;
+                let print = diff::Print::of(&image);
+                if diff::content_changed(base, &print, &prev.blocks, &prev.ignore) {
+                    // 换了内容：重读树，截图也在读完树之后重截，两边对得上
+                    need = Need::Full;
+                } else if need == Need::Check {
+                    return Ok(None);
+                } else {
+                    shot = Some((image, origin));
+                }
+            }
+            _ => need = Need::Full,
+        }
+    }
     let t = Instant::now();
-    let cands = match prev {
+    let cands = match prev.cands {
         Some(c) if need == Need::Repaint => c,
         _ => {
             let info = sys::window_info(handle).ok_or_else(|| t!("err.a11y.window_gone"))?;
@@ -385,7 +478,11 @@ fn analyze(handle: isize, need: Need, prev: Option<Arc<Vec<pick::Cand>>>) -> Res
     };
     let tree = t.elapsed();
     let t = Instant::now();
-    let (image, origin) = sys::print_window(handle)?;
+    let (image, origin) = match shot {
+        Some(s) => s,
+        None => sys::print_window(handle)?,
+    };
+    let print = (need == Need::Full).then(|| Arc::new(diff::Print::of(&image)));
     let shot = t.elapsed();
     let t = Instant::now();
     let placed: Vec<ink::Placed> = cands.iter().filter_map(|c| ink::place(&image, c.rect, c.role, &c.text)).collect();
@@ -400,7 +497,7 @@ fn analyze(handle: isize, need: Need, prev: Option<Arc<Vec<pick::Cand>>>) -> Res
         cands.len(),
         placed.len()
     );
-    Ok((cands, placed, origin))
+    Ok(Some(Layout { cands, placed, origin, print }))
 }
 
 /// 一个应用的守护任务：直到停用、删除或退出
@@ -425,6 +522,8 @@ pub async fn supervise(
     let mut rescan_at: Option<Instant> = Some(Instant::now());
     let mut last_rescan = Instant::now() - RESCAN;
     let mut cursor: Option<(i32, i32)> = None;
+    let mut button_down = false;
+    let mut last_input = sys::last_input();
     let mut hover_tick = tokio::time::interval(HOVER_TICK);
     hover_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut announced = false;
@@ -438,11 +537,13 @@ pub async fn supervise(
             .values()
             .filter(|w| !w.busy && w.need != Need::None && w.info.shown && !w.moving)
             .filter_map(|w| w.due)
+            .chain(wins.values().filter_map(|w| w.followup))
             .chain(rescan_at)
             .chain(std::iter::once(last_rescan + RESCAN))
             .min()
             .unwrap_or(now + RESCAN);
-        let hover_on = showing && wins.values().any(|w| w.info.shown && !w.placed.is_empty());
+        // 有窗口在显示就要看鼠标和输入：没有译文的页面点进别的页面后也得发现
+        let watching = showing && wins.values().any(|w| w.info.shown);
         let mut push = false;
         tokio::select! {
             biased;
@@ -465,11 +566,31 @@ pub async fn supervise(
                 if let Some(w) = wins.get_mut(&done.handle) {
                     w.busy = false;
                     match done.result {
-                        Ok((cands, placed, origin)) => {
-                            w.cands = Some(cands);
-                            w.placed = placed;
-                            w.origin = origin;
+                        Ok(None) => {}
+                        // 重读了树，可上次大部分文字都能在画面上找到、这次大半找不到：画面换了而无障碍树
+                        // 还是旧的（Sciter 等界面的树比画面慢一拍）。这批不贴，过一会儿再读
+                        Ok(Some(l)) if l.print.is_some() && w.fit && !fits(&l) && w.misfits < MAX_RETRIES => {
+                            w.misfits += 1;
+                            w.cands = None;
+                            w.placed.clear();
+                            w.base = None;
+                            w.schedule(Need::Full, RETRY_READ);
+                        }
+                        Ok(Some(l)) => {
+                            if l.print.is_some() {
+                                w.fit = fits(&l);
+                                w.misfits = 0;
+                            }
+                            w.cands = Some(l.cands);
+                            w.placed = l.placed;
+                            w.origin = l.origin;
                             w.failures = 0;
+                            // 版面换了：悬停的元素按新版面重算
+                            w.hover = cursor.and_then(|(x, y)| w.hit(x, y));
+                            if let Some(print) = l.print {
+                                w.base = Some(print);
+                                w.base_hover = w.hover.and_then(|i| w.placed.get(i)).map(|p| p.elem);
+                            }
                         }
                         Err(e) => {
                             // WPF 等第一次被读取时才建无障碍对象，头一次可能失败：稍后重试几次
@@ -497,12 +618,25 @@ pub async fn supervise(
                 push = true;
             }
             _ = tokio::time::sleep_until(next_due.into()) => {}
-            _ = hover_tick.tick(), if hover_on => {
-                if let Some((x, y, _)) = crate::capture::cursor_state() {
-                    if cursor != Some((x, y)) {
-                        cursor = Some((x, y));
-                        on_hover(&mut wins, x, y);
-                    }
+            _ = hover_tick.tick(), if watching => {
+                let state = crate::capture::cursor_state();
+                let mut moved = false;
+                if let Some((x, y, _)) = state
+                    && cursor != Some((x, y))
+                {
+                    moved = true;
+                    cursor = Some((x, y));
+                    on_hover(&mut wins, x, y);
+                }
+                // 点击（左键松开）、按键、滚轮之后核对画面。光标在动时的输入多半只是移动，不算
+                let down = state.is_some_and(|s| s.2);
+                let released = button_down && !down;
+                button_down = down;
+                let input = sys::last_input();
+                let typed = input != last_input && !moved;
+                last_input = input;
+                if released || typed {
+                    on_input(&mut wins, cursor, sys::foreground());
                 }
             }
         }
@@ -522,10 +656,14 @@ pub async fn supervise(
         // 到期的读取
         let now = Instant::now();
         for w in wins.values_mut() {
+            if w.followup.is_some_and(|f| f <= now) {
+                w.followup = None;
+                w.schedule(Need::Check, Duration::ZERO);
+            }
             if w.busy || w.need == Need::None || !w.info.shown || w.moving || w.due.is_some_and(|d| d > now) {
                 continue;
             }
-            let (handle, need, prev) = (w.info.handle, w.need, w.cands.clone());
+            let (handle, need, prev) = (w.info.handle, w.need, w.prev());
             w.busy = true;
             w.need = Need::None;
             w.due = None;
@@ -583,8 +721,12 @@ fn on_event(wins: &mut HashMap<isize, Win>, ev: Event, rescan_at: &mut Option<In
             false
         }
         EventKind::Foreground => {
-            // 目标窗口被激活时会盖到覆盖层上面：推送时重新贴到它正上方；也可能出现了新窗口
+            // 目标窗口被激活时会盖到覆盖层上面：推送时重新贴到它正上方；也可能出现了新窗口。
+            // 它在后台时内容可能变了而没发事件：核对一下画面
             soon(rescan_at, RESCAN_DELAY);
+            if let Some(w) = wins.get_mut(&ev.window) {
+                w.schedule(Need::Check, CONTENT_DELAY);
+            }
             true
         }
         EventKind::MoveStart => {
@@ -629,11 +771,25 @@ fn on_hover(wins: &mut HashMap<isize, Win>, x: i32, y: i32) {
         if !w.info.shown || !w.layout_valid() {
             continue;
         }
-        let (rx, ry) = (x - w.info.rect.x, y - w.info.rect.y);
-        let hit = w.info.rect.contains(x, y).then(|| w.placed.iter().position(|p| p.elem.contains(rx, ry))).flatten();
+        let hit = w.hit(x, y);
         if hit != w.hover {
             w.hover = hit;
             w.schedule(Need::Repaint, HOVER_DELAY);
+            // 边移动边点击时分不出点击：鼠标停下一阵后再核对一次画面
+            w.followup = Some(Instant::now() + INPUT_FOLLOWUP);
+        }
+    }
+}
+
+/// 用户点击、按键、滚动之后：界面可能换了内容而程序不发事件（换页），过一会儿核对画面，
+/// 再过一阵复查一次（点了之后才异步加载出来的内容）。只管光标所在或前台的窗口
+fn on_input(wins: &mut HashMap<isize, Win>, cursor: Option<(i32, i32)>, foreground: isize) {
+    let now = Instant::now();
+    for w in wins.values_mut() {
+        let under = cursor.is_some_and(|(x, y)| w.info.rect.contains(x, y));
+        if w.info.shown && (under || w.info.handle == foreground) {
+            w.schedule(Need::Check, INPUT_SETTLE);
+            w.followup = Some(now + INPUT_FOLLOWUP);
         }
     }
 }
@@ -864,7 +1020,7 @@ fn push_all(
                 .iter()
                 .filter_map(|p| {
                     let text = cache.get(&p.block.source)?.clone()?;
-                    Some(PasteBlock { block: p.block.clone(), text, room_x: p.room_x, room_w: p.room_w })
+                    Some(PasteBlock { block: p.block.clone(), text, room_x: p.room_x, room_w: p.room_w, room_y: p.room_y, room_h: p.room_h })
                 })
                 .collect()
         } else {
@@ -952,14 +1108,14 @@ mod tests {
         println!("{} 个窗口，额外订阅进程 {hosts:?}", wins.len());
         for (k, w) in wins.iter().filter(|w| w.shown).enumerate() {
             let t = Instant::now();
-            let (cands, placed, origin) = analyze(w.handle, Need::Full, None).unwrap();
+            let Layout { cands, placed, origin, .. } = analyze(w.handle, Need::Full, Prev::default()).unwrap().unwrap();
             println!("== 「{}」{:?} 读取+定位 {:?}：{} 条文字 → {} 块", w.title, origin, t.elapsed(), cands.len(), placed.len());
             for c in cands.iter() {
                 let p = placed.iter().find(|p| p.block.source == c.text && p.elem.contains(c.rect.x.max(0) + 1, c.rect.y.max(0) + 1));
                 match p {
                     Some(p) => println!(
-                        "  {:?} {:?} 「{}」→ [{:.0},{:.0} {:.0}×{:.0}] 字号 {:.1} 字重 {} {} 底 {} 字 {}",
-                        c.role, c.rect, c.text, p.block.x, p.block.y, p.block.w, p.block.h, p.block.font, p.block.weight, p.block.align, p.block.bg, p.block.fg
+                        "  {:?} {:?} 「{}」→ [{:.0},{:.0} {:.0}×{:.0}] 可伸 [{:.0}..{:.0}] 字号 {:.1} 字重 {} {} 底 {} 字 {}",
+                        c.role, c.rect, c.text, p.block.x, p.block.y, p.block.w, p.block.h, p.room_x, p.room_x + p.room_w, p.block.font, p.block.weight, p.block.align, p.block.bg, p.block.fg
                     ),
                     None => println!("  {:?} {:?} 「{}」→ 未定位", c.role, c.rect, c.text),
                 }

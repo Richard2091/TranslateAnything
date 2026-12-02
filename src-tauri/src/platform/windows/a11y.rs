@@ -276,6 +276,23 @@ pub fn print_window(window: isize) -> Result<(RgbaImage, IRect), String> {
     super::capture::print_window(window)
 }
 
+// ───────────────────────── 用户输入与前台窗口 ─────────────────────────
+
+/// 最近一次键盘、鼠标输入的时刻（开机以来的毫秒数，会回绕），只用来判断"刚有过输入"，不记录输入内容
+pub fn last_input() -> Option<u32> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    unsafe { GetLastInputInfo(&mut info).as_bool().then_some(info.dwTime) }
+}
+
+/// 当前前台窗口（顶层窗口句柄）
+pub fn foreground() -> isize {
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.0.is_null() { 0 } else { GetAncestor(h, GA_ROOT).0 as isize }
+    }
+}
+
 // ───────────────────────── 权限 ─────────────────────────
 
 /// 该进程以更高权限运行、普通权限的本程序读不到它的界面（以管理员身份运行的程序）

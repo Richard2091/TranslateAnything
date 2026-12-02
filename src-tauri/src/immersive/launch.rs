@@ -208,7 +208,9 @@ pub async fn detect_apps() -> Vec<DetectedApp> {
     // 读版本信息要访问文件，一并放到后台线程
     let apps = blocking(|| {
         let web = procs::running_apps();
-        let mut native: Vec<(String, std::path::PathBuf, (procs::Kind, Option<u16>))> = procs::native_apps(&web)
+        // 贴译文暂不开放时不列原生程序（见 `a11y::available`）
+        let candidates = if super::a11y::available() { procs::native_apps(&web) } else { Vec::new() };
+        let mut native: Vec<(String, std::path::PathBuf, (procs::Kind, Option<u16>))> = candidates
             .into_iter()
             .map(|(exe, title)| {
                 // 没有版本信息里的名称时，窗口标题比文件名好认

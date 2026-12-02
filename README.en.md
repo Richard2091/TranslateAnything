@@ -37,8 +37,7 @@ Press <kbd>Alt</kbd> + <kbd>T</kbd> and drag over any part of the screen. Transl
 
 For supported apps, Translate Anything replaces interface text with translations inside the app, without modifying any of the app's files. Press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> to switch between original and translation at any time.
 
-- Desktop apps built on **Electron, WebView2, or CEF**: interface text is rewritten in place inside the app
-- Other programs (Notepad, WordPad, WinForms / WPF and other native apps): **paste-over** — reads the text on screen and pastes translations over it in place. Just open the program as usual; no restart needed
+- Supports some desktop apps built on **Electron, WebView2, or CEF**
 - Detects running apps and relaunches them in immersive mode with one click. With automatic relaunch enabled, Translate Anything tries to switch the app to immersive mode just after it opens. If the app stays open, you can restart it manually
 - Identity check: only programs you added are taken over; if a different program shows up behind the port, takeover is refused
 - Input boxes, code blocks and similar areas are skipped automatically, and you can exclude more (e.g. chat messages) yourself
@@ -101,7 +100,7 @@ Requirements: Windows 10 / 11. The portable version requires the WebView2 runtim
 
 1. After installing, Translate Anything lives in the system tray; left-click the tray icon to open settings
 2. **Overlay translation**: press <kbd>Alt</kbd> + <kbd>T</kbd>, drag over an area, and the translation appears
-3. **Immersive mode**: on the Immersive mode page, click **Detect running apps**, pick the app to translate, then click **Launch in immersive mode**; for native programs choose **Paste-over**, which works as soon as it's added
+3. **Immersive mode**: on the Immersive mode page, click **Detect running apps**, pick the app to translate, then click **Launch in immersive mode**
 4. To switch engines or connect an LLM, go to the Engines page; changes take effect immediately
 5. In the installed version, turn on **Launch at startup** under **Settings → General** to start in the system tray when you sign in to Windows
 

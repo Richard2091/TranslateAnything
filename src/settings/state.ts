@@ -82,6 +82,8 @@ export interface SettingsView {
   db_size: number;
   db_custom: boolean;
   builtin_glossary: Record<string, string>;
+  /** 沉浸模式的贴译文通道是否开放（暂不开放时界面不出现） */
+  paste_channel: boolean;
 }
 
 export type StateName = "off" | "disabled" | "not_running" | "no_port" | "conflict" | "waiting" | "attached" | "unavailable";
