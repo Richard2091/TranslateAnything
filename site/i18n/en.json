@@ -26,6 +26,7 @@
   "desk.taken": "Translate Anything · attached",
   "desk.ready": "Press Alt + T to frame the menu or subtitles, or try immersive mode.",
   "desk.readyTouch": "Try it: tap “Select to translate” and drag over the screen.",
+  "desk.hotkeyBusy": "Translate Anything on this PC took the shortcut. Click the buttons here instead.",
   "desk.hint": "Drag over the area to translate. Esc to cancel",
   "desk.hintTouch": "Drag over the area to translate",
   "desk.done": "{n} translated",

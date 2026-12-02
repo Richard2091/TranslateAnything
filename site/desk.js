@@ -728,7 +728,22 @@ export function createDesk() {
     { threshold: [0, 0.45] },
   ).observe(wrap);
 
+  // 电脑上开着随译时，Alt+T / Alt+Shift+T 是它的全局快捷键：系统吞掉 T 的按下，
+  // 网页只收到 T 的松开。据此提示用户点按钮
+  let tDown = false;
+  let altAt = -1e9;
+  addEventListener("keyup", (e) => {
+    if (e.code !== "KeyT") return;
+    const missed = !tDown;
+    tDown = false;
+    if (missed && (e.altKey || performance.now() - altAt < 1500) && !e.ctrlKey && !e.metaKey && S.visible) {
+      say(t("desk.hotkeyBusy"));
+    }
+  });
+
   addEventListener("keydown", (e) => {
+    if (e.key === "Alt") altAt = performance.now();
+    if (e.code === "KeyT") tDown = true;
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyT" && S.visible) {
       e.preventDefault();
       if (e.shiftKey) setImmersive(!S.immersive);

@@ -26,6 +26,7 @@
   "desk.taken": "随译 · 已接管",
   "desk.ready": "试试按 Alt + T 框选菜单或字幕，或打开沉浸模式。",
   "desk.readyTouch": "试试看：点“框选翻译”，在画面上拖出一个框。",
+  "desk.hotkeyBusy": "快捷键已被电脑上运行的随译接管，在这里请直接点按钮。",
   "desk.hint": "拖动框选要翻译的区域，Esc 取消",
   "desk.hintTouch": "在画面上拖出要翻译的区域",
   "desk.done": "译出 {n} 段",
