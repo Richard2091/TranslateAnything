@@ -100,6 +100,26 @@ let rafId = 0;
 /** 排版结果缓存：滚动时同一段反复重绘，不必每次都量一遍 */
 const fitCache = new Map<string, Fit>();
 
+// ── 译文显现动效（与官网演示一致）──
+// 每次收到版面都会整层重建，所以按"内容"记住哪些译文已经显示过：新出现或换了内容的块才淡入，
+// 滚动平移、重排都不重播。记下每块的显现开始时间，重建时接着播，不会中途跳变。
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** 淡入时长（与 frame.css 的 .block.reveal 一致）、同一批里相邻两块的间隔、最多错开几块 */
+const REVEAL_MS = 280;
+const REVEAL_STAGGER = 30;
+const REVEAL_MAX_STAGGER = 8;
+/** 本轮几何（epoch）里已显示过的译文 → 显现开始时间（performance.now） */
+let revealed = new Map<string, number>();
+let revealedEpoch = -1;
+
+/** 不随滚动变化的块标识：滚动块用内容坐标（版面坐标减去基准滚动量），钉住的块用屏幕坐标；坐标取粗粒度，容忍识别抖动 */
+function blockKey(b: Block, layoutBase: [number, number]) {
+  const x = b.pinned ? b.x : b.x - layoutBase[0];
+  const y = b.pinned ? b.y : b.y - layoutBase[1];
+  return `${b.pinned ? "p" : "s"}|${Math.round(x / 24)}|${Math.round(y / 12)}|${b.text}`;
+}
+
+
 function css(v: number) {
   return v / window.devicePixelRatio;
 }
@@ -197,6 +217,13 @@ function render(layout: Layout) {
   const frag = document.createDocumentFragment();
   const pinnedFrag = document.createDocumentFragment();
   const toFit: [HTMLElement, Block][] = [];
+  if (layout.epoch !== revealedEpoch) {
+    revealed = new Map();
+    revealedEpoch = layout.epoch;
+  }
+  const now = performance.now();
+  const nextRevealed = new Map<string, number>();
+  let fresh = 0;
   for (const b of layout.blocks) {
     if (b.loading) {
       const loader = document.createElement("div");
@@ -222,6 +249,8 @@ function render(layout: Layout) {
       width: px(b.w),
       height: px(b.h),
       background: b.bg,
+      // 色块边缘向外渐变到透明，和周围融在一起（与官网演示一致）：先实铺 3px 盖住原文边缘，再柔化 9px
+      boxShadow: `0 0 9px 3px ${b.bg}`,
       color: b.fg,
       fontWeight: String(b.weight),
       textAlign: b.align,
@@ -239,9 +268,19 @@ function render(layout: Layout) {
     } else {
       el.textContent = b.text;
     }
+    const key = blockKey(b, layout.base);
+    let start = revealed.get(key);
+    if (start === undefined) start = now + Math.min(fresh++, REVEAL_MAX_STAGGER) * REVEAL_STAGGER;
+    nextRevealed.set(key, start);
+    // 还在显现中的块：用（可能为负的）延迟接着播
+    if (!reducedMotion && now < start + REVEAL_MS) {
+      el.classList.add("reveal");
+      el.style.animationDelay = `${start - now}ms`;
+    }
     (b.pinned ? pinnedFrag : frag).appendChild(el);
     toFit.push([el, b]);
   }
+  revealed = nextRevealed;
   blocksEl.replaceChildren(frag);
   pinnedEl.replaceChildren(pinnedFrag);
   for (const [el, b] of toFit) fitText(el, b);
@@ -364,8 +403,24 @@ const hoverListener = listen<string>("hover", (e) => {
   document.body.classList.toggle("hover", e.payload !== "outside");
 });
 
+/** 移动、缩放停下后再等这么久才显示译文：拖动过程中译文跟不上手，干脆不显示 */
+const SETTLE_MS = 200;
+let settleTimer: number | undefined;
+
+/** 移动、缩放期间隐藏译文层；最后一次变化之后 SETTLE_MS 再淡入显示 */
+function hideWhileMoving() {
+  document.body.classList.add("moving");
+  document.body.classList.remove("settled");
+  window.clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    document.body.classList.remove("moving");
+    if (!reducedMotion) document.body.classList.add("settled");
+  }, SETTLE_MS);
+}
+
 // 移动或缩放时旧译文位置已失效，先清掉，等新版面
 function onGeometryChange() {
+  hideWhileMoving();
   // 同一轮移动/缩放只清理一次，拒收旧范围的布局与位移。
   if (minEpoch > epoch) return;
   minEpoch = epoch + 1;

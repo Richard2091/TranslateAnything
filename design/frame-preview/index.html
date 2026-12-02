@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>随译 · 翻译框（界面预览）</title>
+    <!--
+      仅用于开发：模拟 Tauri 后端，在普通浏览器里预览翻译框（frame.html）的样式与动效。不参与打包。
+      用法：pnpm dev 后打开 http://localhost:1420/design/frame-preview/index.html
+        ?demo=1    自动播一遍：识别中 → 译文显现 → 切到拖动模式
+        ?bg=图片地址  换背景（默认是一张设置窗口截图，当作"屏幕"）
+      控制台可用 __emit("layout", {...}) 推送版面，字段见 src/frame/main.ts 的 Layout。
+    -->
+    <style>
+      html {
+        background: #888 center / cover no-repeat;
+      }
+    </style>
+    <script src="./mock.js"></script>
+  </head>
+  <body>
+    <script type="module">
+      const html = await (await fetch("/frame.html")).text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      for (const el of doc.head.querySelectorAll("link[rel=stylesheet], style")) document.head.append(el);
+      document.body.innerHTML = doc.body.innerHTML.replace(/<script[\s\S]*?<\/script>/g, "");
+      await import("/src/frame/main.ts");
+      if (new URLSearchParams(location.search).has("demo")) window.__demo();
+    </script>
+  </body>
+</html>

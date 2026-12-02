@@ -17,11 +17,18 @@
   --bad-soft: rgb(239 76 76 / 12%);
   --frame-radius: 0px;
   --frame-stroke: 2px;
-  --lens-sheen: rgb(252 255 255 / 36%);
-  --lens-tint: rgb(212 232 255 / 13%);
-  --lens-shadow: rgb(26 46 82 / 26%);
-  --lens-rim: rgb(255 255 255 / 85%);
-  --lens-reflection: rgb(245 250 255 / 52%);
+  /* 拖动模式的液态玻璃：无色透明，靠亮边、内缘光和顶部的柔光表现厚度 */
+  --glass-tint: rgb(255 255 255 / 5%);
+  --glass-sheen: rgb(255 255 255 / 24%);
+  --glass-sheen-soft: rgb(255 255 255 / 10%);
+  --glass-edge: rgb(255 255 255 / 90%);
+  --glass-edge-2: rgb(255 255 255 / 55%);
+  --glass-glow: rgb(255 255 255 / 45%);
+  --glass-outline: rgb(20 30 60 / 10%);
+  --glass-shade: rgb(20 30 60 / 8%);
+  --glass-depth: rgb(0 0 0 / 18%);
+  --glass-rim-hi: rgb(255 255 255 / 95%);
+  --glass-rim-lo: rgb(255 255 255 / 22%);
   --ease: cubic-bezier(.2, .7, .25, 1);
   color-scheme: light;
 }
@@ -39,11 +46,17 @@
     --idle-dot: #5a6273;
     --bad: #ff8c8c;
     --bad-soft: rgb(239 76 76 / 17%);
-    --lens-sheen: rgb(221 238 255 / 29%);
-    --lens-tint: rgb(118 155 210 / 10%);
-    --lens-shadow: rgb(3 10 25 / 36%);
-    --lens-rim: rgb(229 244 255 / 76%);
-    --lens-reflection: rgb(188 222 255 / 48%);
+    --glass-tint: rgb(255 255 255 / 4%);
+    --glass-sheen: rgb(255 255 255 / 16%);
+    --glass-sheen-soft: rgb(255 255 255 / 7%);
+    --glass-edge: rgb(255 255 255 / 75%);
+    --glass-edge-2: rgb(255 255 255 / 40%);
+    --glass-glow: rgb(255 255 255 / 14%);
+    --glass-outline: rgb(255 255 255 / 12%);
+    --glass-shade: rgb(0 0 0 / 35%);
+    --glass-depth: rgb(0 0 0 / 32%);
+    --glass-rim-hi: rgb(255 255 255 / 80%);
+    --glass-rim-lo: rgb(255 255 255 / 16%);
     color-scheme: dark;
   }
 }
@@ -72,39 +85,73 @@ body.drag-mode:active { cursor: grabbing; }
   border-radius: var(--frame-radius);
   overflow: hidden;
   pointer-events: none;
+  /* 玻璃层要盖在译文上面，但不能盖过框外的工具条：层级关在这里面 */
+  isolation: isolate;
 }
 
-/* 只淡入淡出玻璃层。窄高光和渐深的内缘模拟玻璃厚度，中央保留透视。 */
+/* 拖动模式的液态玻璃：一块无色透明的玻璃盖在翻译框上（连译文一起），参考苹果的 Liquid Glass——
+   不染色，靠左上、右下更亮的细边、一圈很淡的轮廓、贴边的暗带和内缘柔光表现厚度（浅色背景上也看得出边界），顶部有一片柔光；切到拖动模式时一道反光滑过。
+   只是叠在最上面的半透明图层，不读取也不改动下面的画面。官网演示（site/style.css 的 .ta-lens）与这里保持一致。 */
 #lens {
   position: absolute;
   --lens-inset: calc(var(--frame-stroke) + 1px);
   inset: var(--lens-inset);
+  z-index: 1;
+  overflow: hidden;
   border-radius: max(0px, var(--frame-radius) - var(--lens-inset));
   background:
-    radial-gradient(ellipse 95% 38% at 19% -8%, var(--lens-sheen), transparent 100%),
-    radial-gradient(ellipse 85% 26% at 93% 108%, var(--lens-reflection), transparent 100%),
-    linear-gradient(152deg, var(--lens-tint), transparent 44% 60%, var(--lens-tint));
+    radial-gradient(120% 70% at 30% -25%, var(--glass-sheen), transparent 60%),
+    radial-gradient(90% 60% at 80% 125%, var(--glass-sheen-soft), transparent 60%),
+    var(--glass-tint);
   box-shadow:
-    inset 0 6px 13px -8px var(--lens-rim),
-    inset 3px 0 9px -6px var(--lens-reflection),
-    inset -5px -6px 13px -7px var(--lens-shadow);
+    inset 1.5px 1.5px 0 -0.5px var(--glass-edge),
+    inset -1.5px -1.5px 0 -0.5px var(--glass-edge-2),
+    inset 0 0 0 1px var(--glass-outline),
+    inset 0 0 18px 2px var(--glass-glow),
+    inset 0 0 6px 1px var(--glass-shade),
+    inset 0 -12px 20px -14px var(--glass-depth);
   opacity: 0;
   transition: opacity 220ms var(--ease);
 }
 
-/* 用同一圆角裁出方向性反光，避免影响外框或盖住译文。 */
+/* 一圈细亮边：左上角和右下角最亮，像光打在玻璃边缘 */
 #lens::after {
   content: "";
   position: absolute;
   inset: 0;
-  padding: 1px;
+  padding: 1.5px;
   border-radius: inherit;
-  background: linear-gradient(150deg, var(--lens-rim), var(--lens-reflection) 19%, transparent 46% 69%, var(--lens-reflection) 94%, var(--lens-rim));
+  background: linear-gradient(135deg, var(--glass-rim-hi), var(--glass-rim-lo) 28%, transparent 50%, var(--glass-rim-lo) 72%, var(--glass-rim-hi));
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
 }
 
+/* 切到拖动模式时，一道柔和的反光从玻璃上滑过 */
+#lens::before {
+  content: "";
+  position: absolute;
+  top: -50%;
+  bottom: -50%;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(105deg, transparent, rgb(255 255 255 / 28%) 50%, transparent);
+  opacity: 0;
+}
+
+@keyframes glass-sweep {
+  from {
+    transform: translateX(-120%) skewX(-12deg);
+    opacity: 1;
+  }
+
+  to {
+    transform: translateX(300%) skewX(-12deg);
+    opacity: 1;
+  }
+}
+
 body.drag-mode #lens { opacity: 1; }
+body.drag-mode #lens::before { animation: glass-sweep 1100ms var(--ease) 120ms; }
 
 #blocks,
 #pinned {
@@ -123,7 +170,7 @@ body.drag-mode #lens { opacity: 1; }
   visibility: hidden;
 }
 
-/* 每个段落块：色块盖住原文，译文按原位置排版 */
+/* 每个段落块：色块盖住原文，译文按原位置排版；边缘用同色阴影羽化，和周围融在一起 */
 .block {
   position: absolute;
   box-sizing: border-box;
@@ -132,6 +179,27 @@ body.drag-mode #lens { opacity: 1; }
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
+}
+
+/* 新出现或换了内容的译文：淡入（main.ts 按块记着开始时间，重绘时接着播，不会中途跳变） */
+.block.reveal {
+  animation: block-in 280ms ease-out both;
+}
+
+@keyframes block-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 移动、缩放时不显示译文，停下片刻后整层淡入（见 main.ts 的 SETTLE_MS）。
+   用动画而不是 transition：#blocks 的透明度有行内样式（滚动跟随不确定时变淡），动画能盖过它 */
+body.moving :is(#blocks, #pinned) {
+  visibility: hidden;
+}
+
+body.settled :is(#blocks, #pinned) {
+  animation: block-in 220ms ease-out;
 }
 
 .block-list {
@@ -168,6 +236,7 @@ body.paused .block-loading, body.show-original .block-loading { display: none; }
 /* 线宽由 main.ts 对齐物理像素，圆角仅由全局设置决定。 */
 #border {
   position: absolute;
+  z-index: 2;
   inset: 0;
   box-sizing: border-box;
   border: var(--frame-stroke) solid var(--accent);
@@ -348,4 +417,5 @@ body.interaction-error:not(.hover) #toolbar:not(:hover):not(:focus-within) + #no
 
 @media (prefers-reduced-motion: reduce) {
   #lens, #border, #toolbar, #toolbar button, #toolbar svg, #notices { transition: none; }
+  body.drag-mode #lens::before, .block.reveal, body.settled :is(#blocks, #pinned) { animation: none; }
 }
